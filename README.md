@@ -4,6 +4,8 @@
 
 [Website](https://lnardev.github.io/lean-agent-harness/)
 
+[![Lean Agent Harness website](https://s.wordpress.com/mshots/v1/https%3A%2F%2Flean-harness.pages.dev%2F?w=1200)](https://lean-harness.pages.dev/)
+
 `lah` installs a single `AGENTS.md` and a set of [Agent Skills](https://agentskills.io) into Claude Code, Pi, OpenCode, Codex, Cursor, Copilot and CommandCode. Standing context is `AGENTS.md` (about 0.9k tokens) plus one line per skill. Cursor reads `AGENTS.md` from a project install only.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
