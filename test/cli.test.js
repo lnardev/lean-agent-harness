@@ -1495,3 +1495,13 @@ test("README explains what the review-audit levels report and that they are not 
   assert.match(section, /not a (quality )?score/i, "says the level is not a quality score");
   assert.match(section, /Risk: high/, "mentions the fresh-context rule for high-risk slices");
 });
+
+test("plan-flow sizes only clear tasks as Inline and keeps manifest reading for them, and Assumptions is in the glossary", () => {
+  const plan = fs.readFileSync(path.join(PKG_ROOT, "skills", "plan-flow", "SKILL.md"), "utf8");
+  const sizeGate = plan.match(/2\. \*\*Size gate:\*\*[^\n]*/)?.[0] ?? "";
+  assert.match(sizeGate, /clear/, "an ambiguous task is not sized before it is clarified");
+  assert.match(sizeGate, /skip slicing/, "Inline skips slicing only");
+  assert.doesNotMatch(sizeGate, /skip the rest/, "Inline still reads the manifest");
+  const glossary = fs.readFileSync(path.join(PKG_ROOT, "GLOSSARY.md"), "utf8");
+  assert.match(glossary, /\| \*\*Assumptions\*\* \|/, "the glossary defines Assumptions");
+});
