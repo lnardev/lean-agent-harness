@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Actions workflow runs `npm test` on pull requests and pushes to `main`, on Ubuntu and macOS with Node 24 and read-only permissions.
+
 ### Changed
 
 - The Claude Code and Pi guards also see short-flag clusters (`rm -rvf`), wrappers (`env`, `command`, `xargs`, `nohup`, `nice`, `time`), git global options (`git -C repo reset --hard`), `+` refspecs (`git push origin +main`) and redirections (`cat<.env`). A policy rule can set `anyPrefix` for the last. Codex and OpenCode artifacts are unchanged.
