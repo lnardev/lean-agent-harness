@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Fixed
+
+- The site's `og:url` points to `https://lean-harness.pages.dev/` instead of the old GitHub Pages address.
+
 ## [3.6.2] - 2026-12-04
 
 ### Added
