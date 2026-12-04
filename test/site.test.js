@@ -9,7 +9,7 @@ const vm = require("node:vm");
 const { PKG_ROOT } = require("../bin/cli.js");
 
 const SITE = path.join(PKG_ROOT, "docs");
-const SITE_URL = "https://lnardev.github.io/lean-agent-harness/";
+const SITE_URL = "https://lean-harness.pages.dev/";
 const WORKFLOW = ["plan-flow", "orchestrate", "review-audit", "commit"];
 const TOOLS = ["Claude Code", "Pi", "OpenCode", "Codex", "Cursor", "Copilot", "CommandCode"];
 const INSTALL = [
