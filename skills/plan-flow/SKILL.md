@@ -11,17 +11,17 @@ Task: the invocation arguments. Read-only architect: inspect, design, slice, pla
 
 ## Steps
 1. **Active plan gate:** if `.tasks/current.md` still has a `- [ ]` item, STOP and ask exactly ONE question: replace or continue it? Default: continue (tell the user to run `orchestrate`). Replace only on an explicit answer.
-2. **Size gate:** ≤ 1 file, cosmetic or < 30 lines → **Inline Task**, one-step guideline; skip the rest.
+2. **Size gate:** clear task, ≤ 1 file, cosmetic or < 30 lines → **Inline Task**, one-step guideline; skip slicing.
 3. **Scope loop (broad or ambiguous tasks only):** list open decisions as a dependency tree; resolve facts from the repo, never ask them. Ask ONE question per turn on the decision unblocking most others, with a one-word default. Repeat until none remain. Unconfirmed defaults go in `Assumptions`.
 4. **Ground truth:** read `GLOSSARY.md` (if present) and the active manifest (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `Makefile`) for real test/lint commands. Verify paths and signatures before citing them. Run the verify command once on the clean tree; record its summary line as the **Baseline** (running tests never edits source or git).
 5. **Design:** deep modules, minimal interfaces, no pass-through layers.
-6. **Slice:** feature-complete units (e.g. migration + model + service + tests). Each defines its RED (failing test) first and names its skills (`testing`, `security-audit`, `diagnosing-bugs`; `db-migration`, `impeccable` if installed). List at most five edge cases the requirement implies that no RED covers (inputs, states, environments); each gets its own test in RED.
+6. **Slice:** feature-complete units (migration + model + service + tests). Each defines its RED first and names its skills (`testing`, `security-audit`, `diagnosing-bugs`; `db-migration`, `impeccable` if installed). List at most five edge cases the requirement implies that no RED covers (inputs, states, environments); each gets its own test in RED.
 7. **Persist** the plan in `.tasks/current.md`, then tell the user to run `orchestrate`.
 
 ## Output format
 ```markdown
 ### Architecture & Context
-* **Affected:** files, modules, interfaces
+* **Affected:** files, modules
 * **Verify with:** manifest commands
 * **Baseline:** summary line of the test run on the clean tree
 * **Assumptions:** unconfirmed defaults (omit if none)
