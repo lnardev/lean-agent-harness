@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.6.2] - 2026-12-04
+
+### Added
+
+- `plan-flow` Scope loop: for a broad or ambiguous task it lists the open decisions as a dependency tree and asks one question per turn, each with a one-word default, until none remain. Facts are read from the repo, not asked. Unconfirmed defaults go to a new `Assumptions` line of the plan.
+
+### Changed
+
+- `plan-flow` runs the Size gate first: only a clear task of one file or fewer than 30 lines is declared Inline, and it skips slicing only.
+
+### Fixed
+
+- The site test checks the README against `https://lean-harness.pages.dev/`.
+
 ## [3.6.1] - 2026-11-28
 
 ### Changed
