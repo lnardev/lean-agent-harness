@@ -191,7 +191,7 @@ npx lean-agent-harness --global --profile core
 
 Secret files are `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `id_rsa`, `id_ed25519` and anything under `.ssh/`; `.envrc` is not matched. The Claude Code and Pi guards deny them to the file tools and to shell commands from a fixed list of readers such as `cat` or `grep`. OpenCode denies reading and editing them, but not a shell command that opens them. The Codex rules do not protect secrets.
 
-`rm -r`, `git reset --hard`, `git push --force` and `sudo` ask first. Commands are matched by listed spellings, so variants such as `rm -rvf`, `git -C repo reset --hard` or `git push origin +main` are not seen, and Codex matches command prefixes only.
+`rm -r`, `git reset --hard`, `git push --force` and `sudo` ask first. The Claude Code and Pi guards also see flag clusters (`rm -rvf`), wrappers (`env`, `command`, `xargs`, `nohup`), git global options (`git -C repo reset --hard`), `+` refspecs (`git push origin +main`) and redirections (`cat<.env`). Codex and OpenCode match command prefixes and wildcards only, so those variants are not seen there. Commands nested in a string, such as `sh -c "rm -rf x"` or `eval "git reset --hard"`, are not seen by any guard.
 
 Best effort, not a sandbox: commands built through an interpreter (`python -c`) are not seen, and a `Grep` aimed at a whole directory can still reach a secret file inside it. The OpenCode rules follow its documented permission format but have not been run against a live OpenCode. Cursor, Copilot and CommandCode have no guard. `install.sh --guard` needs `node`.
 

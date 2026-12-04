@@ -1173,6 +1173,39 @@ test("a brace pattern with too many variants is refused quickly instead of expan
   assert.strictEqual(matcher.readsSecret(`cat ${"{a,b}".repeat(4)}`), false, "a small expansion is still allowed");
 });
 
+test("guard matcher catches flag clusters, wrappers, git global options, + refspecs and redirections", () => {
+  const { createMatcher } = require("../guard/core.js");
+  const matcher = createMatcher(require("../guard/policy.json"));
+  const asked = [
+    "rm -rfv x",
+    "rm -vrf x",
+    "git -C . reset --hard",
+    "env FOO=1 rm -rf x",
+    "command rm -rf x",
+    "\\rm -rf x",
+    "xargs rm -rf",
+    "find . | xargs -0 rm -rf",
+    "git push origin +main",
+    "git push -uf origin x",
+  ];
+  for (const command of asked) assert.ok(matcher.ruleHit(command), `${command} must be asked`);
+  assert.strictEqual(matcher.readsSecret("cat<.env"), true, "cat<.env reads a secret");
+
+  const allowed = [
+    "rm file.txt",
+    "rm -f file.txt",
+    "rm -f -- -r",
+    "git push origin main",
+    "git reset --soft HEAD~1",
+    "git -C . status",
+    "git -C",
+    "env",
+    "xargs",
+  ];
+  for (const command of allowed) assert.strictEqual(matcher.ruleHit(command), undefined, `${command} must pass`);
+  assert.strictEqual(matcher.readsSecret("cat .env.example"), false);
+});
+
 test("claude hook fails safe: input it cannot read blocks the call instead of letting it through", () => {
   for (const garbage of ["", "not json", "[]", JSON.stringify({ tool_name: "Bash" })]) {
     const res = runClaudeHook(garbage);

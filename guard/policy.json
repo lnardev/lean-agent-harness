@@ -21,6 +21,7 @@
     {
       "command": ["git", "push"],
       "anyOf": ["--force", "-f"],
+      "anyPrefix": ["+"],
       "decision": "ask",
       "reason": "Force push rewrites remote history and requires explicit human confirmation."
     },

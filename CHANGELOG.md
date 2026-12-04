@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- The Claude Code and Pi guards also see short-flag clusters (`rm -rvf`), wrappers (`env`, `command`, `xargs`, `nohup`, `nice`, `time`), git global options (`git -C repo reset --hard`), `+` refspecs (`git push origin +main`) and redirections (`cat<.env`). A policy rule can set `anyPrefix` for the last. Codex and OpenCode artifacts are unchanged.
+
 ## [3.6.1] - 2026-11-28
 
 ### Changed

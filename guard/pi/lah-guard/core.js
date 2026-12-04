@@ -27,15 +27,74 @@ function unquote(word) {
   return word.replace(/^['"]+|['"]+$/g, "");
 }
 
+/** Wrappers that run the next command; each lists the flags that take a value of their own. */
+const WRAPPERS = {
+  env: ["-u", "-C", "-S"],
+  command: [],
+  builtin: [],
+  exec: ["-a"],
+  nohup: [],
+  time: [],
+  nice: ["-n"],
+  xargs: ["-n", "-I", "-L", "-P", "-s", "-d", "-E", "-a"],
+};
+
+const GIT_GLOBALS_WITH_VALUE = ["-C", "-c"];
+
+/** @param {string[]} words @returns {string[]} words without leading VAR=value assignments */
+function withoutAssignments(words) {
+  let start = 0;
+  while (start < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start])) start += 1;
+  return words.slice(start);
+}
+
 /**
- * Words of one shell segment, without leading VAR=value assignments.
+ * `env FOO=1 nice -n 5 rm` runs `rm`: drops each wrapper with its flags and assignments.
+ * @param {string[]} words
+ * @returns {string[]}
+ */
+function withoutWrappers(words) {
+  let rest = withoutAssignments(words);
+  while (rest.length > 0 && Object.hasOwn(WRAPPERS, executableOf(rest[0]))) {
+    const valueFlags = WRAPPERS[executableOf(rest[0])];
+    let index = 1;
+    while (index < rest.length && /^-|^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[index])) {
+      index += valueFlags.includes(rest[index]) ? 2 : 1;
+    }
+    rest = withoutAssignments(rest.slice(index));
+  }
+  return rest;
+}
+
+/**
+ * `git -C dir -c k=v reset --hard` is `git reset --hard`.
+ * @param {string[]} words
+ * @returns {string[]}
+ */
+function withoutGitGlobals(words) {
+  if (words.length === 0 || executableOf(words[0]) !== "git") return words;
+  let index = 1;
+  while (index < words.length) {
+    const word = words[index];
+    if (GIT_GLOBALS_WITH_VALUE.includes(word)) index += 2;
+    else if (/^--(git-dir|work-tree|namespace)=|^--no-pager$/.test(word)) index += 1;
+    else break;
+  }
+  return [words[0], ...words.slice(index)];
+}
+
+/**
+ * Words of one shell segment: redirections split off (`cat<.env`), a leading backslash dropped
+ * (`\rm`), wrappers, assignments and git global options removed.
  * @param {string} segment
  * @returns {string[]}
  */
 function wordsOf(segment) {
-  const words = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
-  while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) words.shift();
-  return words;
+  const spaced = segment.replace(/[<>]/g, " $& ");
+  const words = spaced.trim().split(/\s+/).filter(Boolean).map(unquote);
+  const unwrapped = withoutWrappers(words);
+  if (unwrapped.length > 0) unwrapped[0] = unwrapped[0].replace(/^\\/, "");
+  return withoutGitGlobals(unwrapped);
 }
 
 /**
@@ -80,6 +139,17 @@ function expandBraces(text) {
   }
 }
 
+/**
+ * @param {string} word an argument
+ * @param {string} flag a policy flag
+ * @returns {boolean} true when the word is the flag, or a short-flag cluster holding all its letters
+ */
+function hasFlag(word, flag) {
+  if (word === flag) return true;
+  if (!/^-[A-Za-z]+$/.test(flag) || !/^-[A-Za-z]+$/.test(word)) return false;
+  return [...flag.slice(1)].every((letter) => word.includes(letter));
+}
+
 /** @param {string} command @returns {string[][]} */
 function segmentsOf(command) {
   return command.split(SEGMENT_SEPARATORS).map(wordsOf).filter((words) => words.length > 0);
@@ -88,7 +158,8 @@ function segmentsOf(command) {
 /**
  * @typedef {Object} ShellRule
  * @property {string[]} command
- * @property {string[]} [anyOf]
+ * @property {string[]} [anyOf] flags; a short flag (`-r`) also matches inside a cluster (`-rfv`), a long one must be exact
+ * @property {string[]} [anyPrefix] an argument starting with one of these hits the rule (`+main` forces a push)
  * @property {"ask" | "deny"} decision
  * @property {string} reason
  *
@@ -128,6 +199,19 @@ function createMatcher(policy) {
   }
 
   /**
+   * @param {ShellRule} rule
+   * @param {string[]} rest arguments after the rule's command tokens
+   * @returns {boolean}
+   */
+  function matchesArguments(rule, rest) {
+    if (!rule.anyOf && !rule.anyPrefix) return true;
+    const flags = rest.includes("--") ? rest.slice(0, rest.indexOf("--")) : rest;
+    const flagHit = (rule.anyOf ?? []).some((flag) => flags.some((word) => hasFlag(word, flag)));
+    const prefixHit = (rule.anyPrefix ?? []).some((prefix) => rest.some((word) => word.length > prefix.length && word.startsWith(prefix)));
+    return flagHit || prefixHit;
+  }
+
+  /**
    * @param {string} command
    * @returns {ShellRule | undefined} the first policy rule the command hits
    */
@@ -137,9 +221,7 @@ function createMatcher(policy) {
         const matchesCommand = rule.command.every(
           (token, index) => (index === 0 ? executableOf(words[0]) : words[index]) === token,
         );
-        if (!matchesCommand) continue;
-        const rest = words.slice(rule.command.length);
-        if (!rule.anyOf || rest.some((word) => rule.anyOf.includes(word))) return rule;
+        if (matchesCommand && matchesArguments(rule, words.slice(rule.command.length))) return rule;
       }
     }
     return undefined;
