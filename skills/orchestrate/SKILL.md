@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # orchestrate — Orchestrator role
 
-Task: the arguments (default: the first pending slice).
+Task: the arguments (default: every pending slice, in order). A named slice runs alone; one already marked `- [x]` is reported, not rerun.
 
 ## Preconditions
 1. `.tasks/current.md` has a `- [ ]` item. If not, halt and ask the user to run `plan-flow` first.
@@ -27,21 +27,16 @@ Before editing, forecast the slice's added + deleted lines. Above 400 changed li
 * Compiler/linters: 0 errors, 0 new warnings.
 * Target tests pass; **quote the exact terminal summary line**.
 * No debug residue (`console.log`, `print`, `debugger`).
-* `git status` shows no unrelated files.
+* `git status` shows no unrelated files (earlier slices of this plan are related).
 * Every **Acceptance** item holds; high risk: **Compatibility** tests pass, **Release rollback** still fits the diff.
 
 ## High-risk slices (`Risk: high`)
-After the DoD, verify in a fresh context (subagent or new session; if the host has neither, say so). Give the verifier only the slice's DoD commands; it reports each as `<command>: <observed result>` plus the hash of the diff it ran against (`git add -N <new files>`, then `git diff HEAD | git hash-object --stdin`). If that hash changes after the report, the report is stale: run the verifier again. Re-run one reported command yourself before `- [x]`.
+After the DoD, verify in a fresh context as in `references/high-risk.md`.
 
-## Failure
-Apply the Circuit Breaker from `AGENTS.md`, reverting only this slice's files.
+## Stops
+After each `- [x]` continue. The run ends, saying why, at: a failed DoD (Circuit Breaker from `AGENTS.md`, reverting only this slice's files), a `Risk: high` slice awaiting its fresh-context verification, a forecast above 400 changed lines, or precondition 3 (ask for `commit`).
 
 ## Slice report
-After each `- [x]`, print one row per slice:
+After each `- [x]`, print one row per slice as in `references/slice-report.md`.
 
-| Slice | Files | RED | GREEN | Deviations from plan | Diff hash |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-
-RED and GREEN quote the exact test summary line; write `none` when nothing deviated.
-
-Mark `- [x]`, advance; when all are done save the session summary with the `memory` skill (if installed), then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it.
+Mark `- [x]` and advance. When the run ends, save the session summary with the `memory` skill (if installed), list the slices that remain `- [ ]`, then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it.
