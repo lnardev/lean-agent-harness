@@ -293,17 +293,23 @@ if [ "$PROFILE" = "core" ] && [ -f "$SRC/profile-extras.txt" ]; then
   EXCLUDED="$(tr -d '\r' < "$SRC/profile-extras.txt" | grep -v '^#' | grep -v '^[[:space:]]*$' | tr '\n' ' ' || true)"
 fi
 
-# copy_dir <from> <to> [skip-extras]: copies top-level entries only, so dotfiles (e.g. Finder's .DS_Store) never ship.
+# copy_dir <from> <to> [skip-extras]: copies the non-hidden top-level entries; dotfiles and dot directories
+# (e.g. Finder's .DS_Store) are pruned at every depth from a staging copy, so nothing is ever deleted in <to>.
 # With skip-extras, top-level entries listed in EXCLUDED are not copied either.
 copy_dir() {
   mkdir -p "$2"
-  local entry name
+  local entry name stage
   for entry in "$1"/*; do
     name="$(basename "$entry")"
     if [ "${3:-}" = "skip-extras" ]; then
       case " $EXCLUDED " in *" $name "*) continue ;; esac
     fi
-    cp -R "$entry" "$2/"
+    stage="$(mktemp -d)"
+    if ! cp -R "$entry" "$stage/" || ! find "$stage" -name '.*' -prune -exec rm -rf {} + || ! cp -R "$stage/$name" "$2/"; then
+      rm -rf "$stage"
+      return 1
+    fi
+    rm -rf "$stage"
   done
 }
 

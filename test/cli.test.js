@@ -666,6 +666,81 @@ test("installers never deploy dotfiles, even when the payload carries one (ident
   assert.deepStrictEqual(hidden, [], "no dotfile may be deployed");
 });
 
+const HIDDEN_IN_PAYLOAD = [
+  "skills/.DS_Store",
+  "skills/pull-request/.DS_Store",
+  "skills/pull-request/scripts/.DS_Store",
+  "skills/pull-request/.hidden/note.md",
+  "skills/pull-request/.hidden/deeper/.keep",
+];
+
+/** @param {string} dir @returns {string[]} files under dir whose path has no component starting with a dot */
+function visibleFiles(dir) {
+  return Object.keys(snapshot(dir)).filter((rel) => !rel.split("/").some((part) => part.startsWith(".")));
+}
+
+/** @param {string} root a deployed tree @returns {string[]} files below a deployed directory (.claude/skills/...) that sit under a hidden name */
+function hiddenBelowDeployedDirs(root) {
+  return Object.keys(snapshot(root)).filter((rel) => rel.split("/").slice(2).some((part) => part.startsWith(".")));
+}
+
+for (const profile of [[], ["--profile", "core"]]) {
+  test(`installers skip dotfiles and dot directories at every depth, identically (${profile.join(" ") || "full"})`, () => {
+    const payload = copyPayload();
+    for (const rel of HIDDEN_IN_PAYLOAD) {
+      fs.mkdirSync(path.dirname(path.join(payload, rel)), { recursive: true });
+      fs.writeFileSync(path.join(payload, rel), "finder junk");
+    }
+    const viaSh = tmpDir();
+    const viaCli = tmpDir();
+
+    installBoth(payload, viaSh, viaCli, profile);
+
+    assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
+    assert.deepStrictEqual(hiddenBelowDeployedDirs(viaSh), [], "no hidden path may be deployed");
+    const shipped = visibleFiles(path.join(payload, "skills", "pull-request")).sort();
+    const deployed = visibleFiles(path.join(viaSh, ".claude", "skills", "pull-request")).sort();
+    assert.deepStrictEqual(deployed, shipped, "every visible file of the skill still ships");
+  });
+}
+
+test("a dotfile the user already keeps inside a deployed skill survives a reinstall", () => {
+  const payload = copyPayload();
+  fs.writeFileSync(path.join(payload, "skills", "pull-request", ".DS_Store"), "finder junk");
+  const viaSh = tmpDir();
+  const viaCli = tmpDir();
+  for (const root of [viaSh, viaCli]) seedUserSkill(root, "skills/pull-request/.mine", "mine\n");
+
+  installBoth(payload, viaSh, viaCli);
+
+  for (const root of [viaSh, viaCli]) {
+    assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "pull-request", ".mine"), "utf8"), "mine\n");
+    assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "pull-request", ".DS_Store")));
+  }
+});
+
+for (const broken of [false, true]) {
+  test(`install.sh leaves no staging directory in TMPDIR (${broken ? "when a copy fails" : "after a normal install"})`, (t) => {
+    const payload = copyPayload();
+    const unreadable = path.join(payload, "skills", "commit", "SKILL.md");
+    if (broken) {
+      fs.chmodSync(unreadable, 0o000);
+      t.after(() => fs.chmodSync(unreadable, 0o644));
+    }
+    const home = tmpDir();
+    const scratch = tmpDir();
+
+    const sh = spawnSync("bash", [path.join(payload, "install.sh"), "--local", "--all"], {
+      cwd: home,
+      env: { ...process.env, HOME: home, LAH_SOURCE: payload, TMPDIR: scratch },
+      encoding: "utf8",
+    });
+
+    assert.strictEqual(sh.status === 0, !broken, sh.stderr);
+    assert.deepStrictEqual(fs.readdirSync(scratch), []);
+  });
+}
+
 test("package is publishable: author, shipped changelog, and an entry for the current version", () => {
   const pkg = require("../package.json");
   assert.match(pkg.author, /\S/, "author");

@@ -139,16 +139,16 @@ function excludedSkills(profile) {
 /**
  * @param {string} src
  * @param {string} dest
- * @param {Set<string>} [exclude] top-level entries of src to skip (dotfiles are always skipped)
+ * @param {Set<string>} [exclude] top-level entries of src to skip (dotfiles and dot directories are skipped at every depth)
  */
 function copyDir(src, dest, exclude = new Set()) {
   fs.cpSync(src, dest, {
     recursive: true,
     force: true,
     filter: (from) => {
-      if (path.dirname(from) !== src) return true;
+      if (from === src) return true;
       const name = path.basename(from);
-      return !name.startsWith(".") && !exclude.has(name);
+      return !name.startsWith(".") && !(path.dirname(from) === src && exclude.has(name));
     },
   });
 }
