@@ -119,6 +119,20 @@ test("writing the summary into .memory does not count as new work", () => {
   assert.strictEqual(stop(dir, { session_id: "s1" }).stdout, "");
 });
 
+test("a repository with no commit yet still blocks once on new work and stays quiet when it is clean", () => {
+  const clean = tmpDir();
+  git(clean, ["init", "-q"]);
+  assert.strictEqual(stop(clean, { session_id: "s1" }).stdout, "", "a clean empty repository only records a baseline");
+
+  const dir = tmpDir();
+  git(dir, ["init", "-q"]);
+  fs.writeFileSync(path.join(dir, "work.txt"), "change");
+  const first = stop(dir, { session_id: "s1" });
+  assert.strictEqual(first.status, 0);
+  assert.strictEqual(parseBlock(first.stdout).decision, "block");
+  assert.strictEqual(stop(dir, { session_id: "s1" }).stdout, "", "the same work does not block twice");
+});
+
 test("stop_hook_active never blocks and writes no state", () => {
   const dir = repo();
   fs.writeFileSync(path.join(dir, "work.txt"), "change");
