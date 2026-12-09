@@ -2,11 +2,13 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const { PKG_ROOT } = require("../bin/cli.js");
 
+const { isolatedEnv } = require("./git-env.js");
 const { Repo, SKIP, featureBranch } = require("./git-repo.js");
 
 /** @param {string} name @param {string} [file] @returns {string} the SKILL.md of a skill, or another of its files */
@@ -71,10 +73,9 @@ test("commit's staged stat line reports insertions and deletions, including a de
   assert.match((repo.sh(stat).split("\n").at(-1) ?? "").trim(), /^1 file changed, 3 deletions\(-\)$/);
 });
 
-test("pull-request's per-commit hash equals the one review-audit recorded before each commit", { skip: SKIP }, () => {
+test("the preflight's per-commit hash equals the one review-audit recorded before each commit", { skip: SKIP }, () => {
   const recordHash = documented("review-audit", "git diff HEAD |");
   const intentToAdd = documented("review-audit", "git add -N");
-  const commitHash = documented("pull-request", "git diff <commit>^ <commit> |");
   const repo = new Repo();
   repo.git("switch", "-q", "-c", "feature/x");
   repo.write("a.txt", "one\nTWO\n");
@@ -85,18 +86,14 @@ test("pull-request's per-commit hash equals the one review-audit recorded before
   const second = repo.sh(recordHash);
   repo.git("add", "new.txt");
   repo.git("commit", "-q", "-m", "new file");
-  const commits = repo.git("rev-list", "--reverse", "main..HEAD").trim().split("\n");
-  const hashes = commits.map((commit) => repo.sh(commitHash.replaceAll("<commit>", commit)));
-  assert.deepStrictEqual(hashes, [first, second]);
+  assert.deepStrictEqual(preflight(repo).commits.map((/** @type {{ diffHash: string }} */ commit) => commit.diffHash), [first, second]);
 });
 
-test("pull-request's branch hash equals review-audit's for work reviewed once and committed in two parts", { skip: SKIP }, () => {
+test("the preflight's branch hash equals review-audit's for work reviewed once and committed in two parts", { skip: SKIP }, () => {
   const recordHash = documented("review-audit", "git diff HEAD |");
   const committedDiff = documented("review-audit", "git diff <base>...HEAD");
-  const branchHash = documented("pull-request", "git diff refs/remotes/origin/<base>...HEAD |").replace("<base>", "main");
-  const repo = new Repo();
-  repo.git("update-ref", "refs/remotes/origin/main", "main");
-  repo.git("switch", "-q", "-c", "feature/x");
+  const repo = featureBranch();
+  repo.git("reset", "-q", "--hard", "origin/main");
   repo.write("a.txt", "one\nTWO\n");
   repo.write("new.txt", "fresh\n");
   repo.git("add", "-N", "new.txt");
@@ -105,8 +102,9 @@ test("pull-request's branch hash equals review-audit's for work reviewed once an
   repo.git("add", "new.txt");
   repo.git("commit", "-q", "-m", "new file");
   repo.git("branch", "origin/main");
-  assert.strictEqual(repo.sh(branchHash), reviewed, "the uncommitted review, with a local branch named origin/main");
-  assert.strictEqual(repo.sh(branchHash), repo.sh(`${committedDiff.replace("<base>", "main")} | git hash-object --stdin`), "the review of committed work");
+  const { branchHash } = preflight(repo);
+  assert.strictEqual(branchHash, reviewed, "the uncommitted review, with a local branch named origin/main");
+  assert.strictEqual(branchHash, repo.sh(`${committedDiff.replace("<base>", "main")} | git hash-object --stdin`), "the review of committed work");
 });
 
 /** @param {Repo} repo @returns {Record<string, string>} the commit of every ref on origin */
@@ -115,16 +113,23 @@ function originRefs(repo) {
   return Object.fromEntries(lines.map((line) => line.split("\t").reverse()));
 }
 
-/** @returns {string} the documented push of feature/x */
-function documentedPush() {
-  return documented("pull-request", "git push", "references/publish.md").replaceAll("<branch>", "feature/x");
+/** @param {Repo} repo @returns {any} the report of the pull-request preflight */
+function preflight(repo) {
+  const res = spawnSync(process.execPath, [path.join(PKG_ROOT, "skills", "pull-request", "scripts", "preflight.js")], { cwd: repo.root, env: isolatedEnv(), encoding: "utf8" });
+  assert.strictEqual(res.status, 0, res.stderr);
+  return JSON.parse(res.stdout);
+}
+
+/** @param {Repo} repo @returns {string} the push command that the preflight prints for feature/x */
+function documentedPush(repo) {
+  return preflight(repo).push;
 }
 
 test("pull-request's push creates the same-named branch and leaves the base alone under push.default=upstream", { skip: SKIP }, () => {
   const repo = featureBranch();
   repo.git("config", "push.default", "upstream");
   const base = originRefs(repo)["refs/heads/main"];
-  repo.sh(documentedPush());
+  repo.sh(documentedPush(repo));
   assert.deepStrictEqual(originRefs(repo), { "refs/heads/main": base, "refs/heads/feature/x": repo.git("rev-parse", "HEAD").trim() });
   assert.strictEqual(repo.git("rev-parse", "--abbrev-ref", "feature/x@{upstream}").trim(), "origin/feature/x");
 });
@@ -135,7 +140,7 @@ test("pull-request's push is rejected on a diverged branch even when git config 
   repo.git("commit", "-q", "--amend", "-m", "rewritten");
   repo.git("config", "remote.origin.push", "+refs/heads/*:refs/heads/*");
   const before = originRefs(repo);
-  const push = repo.run(documentedPush());
+  const push = repo.run(documentedPush(repo));
   assert.notStrictEqual(push.status, 0, push.stderr);
   assert.match(push.stderr, /\[rejected\]/);
   assert.deepStrictEqual(originRefs(repo), before);
@@ -145,6 +150,6 @@ test("pull-request's push sends no tag even when git config follows tags", { ski
   const repo = featureBranch();
   repo.git("tag", "-a", "local-only", "-m", "note");
   repo.git("config", "push.followTags", "true");
-  repo.sh(documentedPush());
+  repo.sh(documentedPush(repo));
   assert.deepStrictEqual(Object.keys(originRefs(repo)).sort(), ["refs/heads/feature/x", "refs/heads/main"]);
 });
