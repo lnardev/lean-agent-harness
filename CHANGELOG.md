@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-09
+
 ### Changed
 
 - `orchestrate` runs every pending slice in order when called without an argument, instead of one slice and then waiting for `review-audit` and `commit`. It ends only on a failed DoD, the Circuit Breaker, a `Risk: high` slice awaiting its fresh-context verification, a forecast above 400 changed lines, or a dirty file the next slice edits (then it asks for `commit`). `review-audit` is requested once, when the run ends, with the slices still pending listed. A named slice still runs alone, and files of earlier slices of the plan no longer count as unrelated in the DoD.
