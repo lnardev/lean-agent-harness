@@ -12,6 +12,7 @@ const { Repo, SKIP, featureBranch } = require("./git-repo.js");
 const { tmpDir } = require("./tmp.js");
 
 const SCRIPT = path.join(PKG_ROOT, "skills", "pull-request", "scripts", "preflight.js");
+const PUSH = "git push --no-follow-tags --recurse-submodules=check -u origin refs/heads/feature/x:refs/heads/feature/x";
 
 /**
  * @param {string} cwd
@@ -29,6 +30,11 @@ function report(repo, ...args) {
   return JSON.parse(res.stdout);
 }
 
+/** @param {string} text @returns {string} the object hash git gives it, as `git hash-object --stdin` does */
+function hashOf(text) {
+  return spawnSync("git", ["hash-object", "--stdin"], { input: text, env: isolatedEnv(), encoding: "utf8" }).stdout.trim();
+}
+
 /** @param {any} result @returns {string[]} the commit subjects of a report */
 function subjects(result) {
   return result.commits.map((/** @type {{ subject: string }} */ commit) => commit.subject);
@@ -40,10 +46,18 @@ test("preflight reports a clean feature branch against the default branch", { sk
     branch: "feature/x",
     base: "main",
     origin: true,
-    commits: [{ sha: repo.git("rev-parse", "HEAD").trim(), subject: "work" }],
+    commits: [{ sha: repo.git("rev-parse", "HEAD").trim(), subject: "work", diffHash: hashOf(repo.git("diff", "HEAD~1", "HEAD")) }],
+    branchHash: hashOf(repo.git("diff", "refs/remotes/origin/main...HEAD")),
+    changedLines: 2,
+    templates: [],
+    refusedTemplates: [],
     untracked: [],
     untrackedTotal: 0,
     secrets: [],
+    repo: null,
+    publish: { possible: false, reason: "origin is not a hosted repository", fork: false },
+    pullRequest: null,
+    push: PUSH,
     blockers: [],
   });
 });
@@ -106,6 +120,12 @@ test("preflight blocks the base branch and the default branch", { skip: SKIP }, 
   assert.ok(report(repo, "--base", "feature/x").blockers.includes(blocker));
   repo.git("switch", "-q", "main");
   assert.ok(report(repo, "--base", "develop").blockers.includes(blocker));
+});
+
+test("preflight says the size of a branch is unknown, not zero, when it never looked at it", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.git("switch", "-q", "--detach");
+  assert.deepStrictEqual([report(repo).changedLines, report(repo).branchHash], [null, null]);
 });
 
 test("preflight stops before fetching on an unsafe branch name or a detached HEAD", { skip: SKIP }, () => {
@@ -345,4 +365,225 @@ test("preflight leaves FETCH_HEAD and the index of the repository as they were, 
   assert.strictEqual(run(path.join(repo.root, "sub")).status, 0);
   assert.strictEqual(fs.readFileSync(fetchHead, "utf8"), before[0], "FETCH_HEAD");
   assert.ok(fs.readFileSync(index).equals(before[1]), "index");
+});
+
+test("preflight prints the push command only when nothing blocks and there is an origin", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.write("a.txt", "edited\n");
+  const blocked = report(repo);
+  assert.deepStrictEqual([blocked.push, blocked.publish.possible, blocked.publish.reason], [null, false, "blockers stop the pull request"]);
+  repo.git("checkout", "-q", "--", "a.txt");
+  repo.git("remote", "remove", "origin");
+  const local = report(repo, "--base", "main");
+  assert.deepStrictEqual([local.push, local.publish.reason], [null, "no origin remote"]);
+});
+
+test("preflight blocks when a push URL names another repository, or there are several", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  const other = tmpDir("lah-other-");
+  repo.git("init", "-q", "--bare", other);
+  const blocker = "a push URL of origin names another repository";
+  repo.git("config", "remote.origin.pushurl", other);
+  const redirected = report(repo);
+  assert.deepStrictEqual([redirected.blockers, redirected.push], [[blocker], null]);
+  repo.git("config", "remote.origin.pushurl", repo.git("remote", "get-url", "origin").trim());
+  assert.deepStrictEqual(report(repo).blockers, []);
+  repo.git("config", "--add", "remote.origin.pushurl", other);
+  assert.deepStrictEqual(report(repo).blockers, [blocker]);
+});
+
+const { hostedUrl, remoteIdentity, readPublish, readReview } = require(SCRIPT);
+
+/**
+ * Runs a callback with fake `ssh` and `gh` executables first on PATH, and returns what they were called with.
+ * @param {{ ssh?: string, view?: unknown, list?: unknown }} fakes ssh: its `hostname` answer; view and list: the JSON gh prints
+ * @param {() => void} body
+ * @returns {string[]} one line per call, `<tool> <arguments>`
+ */
+function withFakes(fakes, body) {
+  const dir = tmpDir("lah-fakes-");
+  const log = path.join(dir, "calls.log");
+  const script = (/** @type {string} */ name, /** @type {string} */ lines) =>
+    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n${lines}\n`, { mode: 0o755 });
+  script("ssh", `echo "hostname ${fakes.ssh ?? "github.com"}"`);
+  const answers = { view: fakes.view, list: fakes.list };
+  for (const [name, value] of Object.entries(answers)) {
+    if (value !== undefined) fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(value));
+  }
+  script("gh", `case "$1 $2" in "repo view") cat "${dir}/view.json" ;; "pr list") cat "${dir}/list.json" ;; *) exit 64 ;; esac`);
+  const before = process.env.PATH;
+  process.env.PATH = `${dir}${path.delimiter}${before}`;
+  try {
+    body();
+  } finally {
+    process.env.PATH = before;
+  }
+  return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
+}
+
+test("remoteIdentity and hostedUrl read https, ssh and scp-like remotes without credentials", NO_WINDOWS, () => {
+  const calls = withFakes({ ssh: "github.com" }, () => {
+    for (const url of ["https://user:pw@github.com/o/n.git", "https://GitHub.com/o/n/", "git@github.com:o/n.git", "ssh://git@github.com:22/o/n.git", "git@work-alias:o/n"]) {
+      assert.strictEqual(hostedUrl(url), "https://github.com/o/n", url);
+      assert.strictEqual(remoteIdentity(url), `https://github.com/o/n:${url.includes(":22/") ? "22" : ""}`, url);
+    }
+  });
+  assert.ok(calls.every((call) => /^ssh -G [A-Za-z0-9.-]+$/.test(call)), calls.join("|"));
+  assert.ok(calls.includes("ssh -G work-alias"));
+});
+
+test("hostedUrl is null for a local path and never runs ssh for an option-shaped host", NO_WINDOWS, () => {
+  const calls = withFakes({}, () => {
+    for (const url of ["/tmp/some/repo.git", "file:///tmp/some/repo.git", "../repo", "-oProxyCommand=touch${IFS}PWNED:o/n", "ssh://-oProxyCommand=x/o/n"]) {
+      assert.strictEqual(hostedUrl(url), null, url);
+    }
+  });
+  assert.deepStrictEqual(calls, []);
+});
+
+test("hostedUrl keeps a name that could reach a shell out of the repository, and trims slashes in linear time", NO_WINDOWS, () => {
+  const hostile = ["git://127.0.0.1:1/a/b$(touch${IFS}PWNED)", "https://github.com/o/n;touch x", "https://github.com/o/n`id`", "https://github.com/o/n&x", "https://github.com/o/../n", "https://github.com/./n", "https://github.com/o/n x", "https://github.com/o/n'x", "git@github.com:o/n$HOME"];
+  const started = Date.now();
+  withFakes({}, () => {
+    for (const url of hostile) assert.strictEqual(hostedUrl(url), null, url);
+    assert.strictEqual(hostedUrl(`https://github.com/o/n${"/".repeat(1000000)}`), "https://github.com/o/n");
+    assert.strictEqual(hostedUrl(`https://github.com/o/n${"/".repeat(200000)}x`), null);
+  });
+  assert.ok(Date.now() - started < 3000, "a long run of slashes costs linear time");
+});
+
+test("hostedUrl refuses a host that ssh resolves to something that is not a host name", NO_WINDOWS, () => {
+  withFakes({ ssh: "-oProxyCommand=touch" }, () => assert.strictEqual(hostedUrl("git@alias:o/n"), null));
+});
+
+test("remoteIdentity tells explicit ports apart and still equates https, ssh and scp forms of one repository", NO_WINDOWS, () => {
+  withFakes({ ssh: "github.com" }, () => {
+    assert.notStrictEqual(remoteIdentity("https://h.invalid:8443/a/b"), remoteIdentity("https://h.invalid:1/a/b"));
+    assert.notStrictEqual(remoteIdentity("ssh://git@h.invalid:2222/a/b"), remoteIdentity("ssh://git@h.invalid/a/b"));
+    assert.strictEqual(remoteIdentity("https://h.invalid:8443/a/b"), remoteIdentity("https://u@h.invalid:8443/a/b.git"));
+    assert.strictEqual(remoteIdentity("https://github.com/o/n"), remoteIdentity("git@github.com:o/n"));
+  });
+});
+
+test("readReview stops hashing single commits when its time is up and still hashes the branch", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  const target = hostedReport();
+  target.commits = [{ sha: repo.git("rev-parse", "HEAD").trim(), subject: "work", diffHash: null }];
+  const before = process.cwd();
+  process.chdir(repo.root);
+  try {
+    readReview(target, "refs/remotes/origin/main", 0);
+    assert.deepStrictEqual([target.commits[0].diffHash, typeof target.branchHash, target.changedLines], [null, "string", 2]);
+    readReview(target, "refs/remotes/origin/main", 60000);
+    assert.strictEqual(typeof target.commits[0].diffHash, "string");
+  } finally {
+    process.chdir(before);
+  }
+});
+
+/** @param {string[]} [blockers] @returns {any} a report ready for readPublish */
+function hostedReport(blockers = []) {
+  return { branch: "feature/x", base: "main", origin: true, repo: "https://github.com/o/n", blockers, publish: null, pullRequest: null, push: null };
+}
+
+const OWN_PR = { number: 7, body: "text", baseRefName: "main", isDraft: false, isCrossRepository: false };
+const VIEW = { isFork: false, parent: null };
+
+test("readPublish asks gh about the repository of origin only and returns the open pull request of this branch", NO_WINDOWS, () => {
+  const result = hostedReport();
+  const calls = withFakes({ view: VIEW, list: [{ ...OWN_PR, number: 3, baseRefName: "release" }, OWN_PR] }, () => readPublish(result));
+  assert.deepStrictEqual(calls, [
+    "gh repo view https://github.com/o/n --json isFork,parent",
+    "gh pr list --repo https://github.com/o/n --head feature/x --state open --json number,body,baseRefName,isDraft,isCrossRepository",
+  ]);
+  assert.deepStrictEqual(result.pullRequest, { number: 7, body: "text", isDraft: false });
+  assert.deepStrictEqual([result.publish, result.blockers, result.push], [{ possible: true, reason: "", fork: false }, [], PUSH]);
+});
+
+test("readPublish blocks on a pull request for another base and ignores one from a fork", NO_WINDOWS, () => {
+  const other = hostedReport();
+  withFakes({ view: VIEW, list: [{ ...OWN_PR, number: 9, baseRefName: "develop" }] }, () => readPublish(other));
+  assert.deepStrictEqual([other.blockers, other.publish.possible, other.push], [["open pull request #9 targets develop, not main"], false, null]);
+  const forked = hostedReport();
+  withFakes({ view: VIEW, list: [{ ...OWN_PR, isCrossRepository: true }] }, () => readPublish(forked));
+  assert.deepStrictEqual([forked.pullRequest, forked.blockers, forked.publish.possible], [null, [], true]);
+});
+
+test("readPublish is not a failure without gh or a login, and says when origin is a fork", NO_WINDOWS, () => {
+  const none = hostedReport();
+  withFakes({}, () => readPublish(none));
+  assert.deepStrictEqual([none.publish, none.blockers, none.push], [{ possible: false, reason: "gh is missing or not logged in", fork: false }, [], PUSH]);
+  const listFails = hostedReport();
+  withFakes({ view: VIEW }, () => readPublish(listFails));
+  assert.deepStrictEqual([listFails.publish.possible, listFails.blockers, listFails.push], [false, [], PUSH]);
+  const fork = hostedReport();
+  withFakes({ view: { isFork: true, parent: { nameWithOwner: "up/n" } }, list: [] }, () => readPublish(fork));
+  assert.deepStrictEqual(fork.publish, { possible: true, reason: "origin is a fork of up/n: a pull request opens inside the fork", fork: true });
+});
+
+test("preflight's hashes and line count ignore the diff settings of git config", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.write("a.txt", "one\nTWO\nthree\n");
+  repo.write("b.txt", "b\n");
+  repo.git("add", "a.txt", "b.txt");
+  repo.git("commit", "-q", "-m", "two files");
+  repo.write("café.txt", "x\n");
+  repo.write("sub/c.txt", "a\n\nb\nc\n");
+  repo.git("add", "café.txt", "sub/c.txt");
+  repo.git("commit", "-q", "-m", "blank line and accent");
+  repo.write("sub/c.txt", "a\n\nB\nc\n");
+  repo.git("commit", "-q", "-am", "edit near a blank line");
+  const order = path.join(tmpDir("lah-order-"), "order");
+  fs.writeFileSync(order, "b.txt\na.txt\n");
+  const plain = repo.git("diff", "HEAD~1", "HEAD");
+  const clean = report(repo);
+  const settings = [["diff.orderFile", order], ["core.quotePath", "false"], ["diff.suppressBlankEmpty", "true"], ["diff.relative", "true"], ["color.ui", "always"], ["diff.noprefix", "true"], ["diff.context", "0"], ["diff.algorithm", "patience"], ["core.abbrev", "12"], ["diff.renames", "false"], ["diff.mnemonicPrefix", "true"], ["diff.external", "false"]];
+  for (const [key, value] of settings) repo.git("config", key, value);
+  assert.notStrictEqual(repo.git("diff", "--no-ext-diff", "HEAD~1", "HEAD"), plain, "the settings change the plain diff");
+  for (const result of [report(repo), JSON.parse(run(path.join(repo.root, "sub")).stdout)]) {
+    assert.deepStrictEqual([result.commits, result.branchHash, result.changedLines], [clean.commits, clean.branchHash, clean.changedLines]);
+  }
+});
+
+test("preflight hashes a merge against its first parent and the branch against the fetched base, not a stale local one", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.git("switch", "-q", "-c", "side", "main");
+  repo.commit("side.txt");
+  repo.git("push", "-q", "origin", "side:main");
+  repo.git("switch", "-q", "feature/x");
+  repo.git("fetch", "-q", "origin");
+  repo.git("merge", "-q", "--no-ff", "-m", "merge base", "origin/main");
+  const result = report(repo);
+  const merge = result.commits.at(-1);
+  assert.strictEqual(merge.subject, "merge base");
+  assert.strictEqual(merge.diffHash, hashOf(repo.git("diff", `${merge.sha}^`, merge.sha)));
+  assert.strictEqual(result.branchHash, hashOf(repo.git("diff", "refs/remotes/origin/main...HEAD")));
+  assert.notStrictEqual(result.branchHash, hashOf(repo.git("diff", "main...HEAD")), "the local base is behind and would add the base's own work");
+});
+
+test("preflight counts the added and deleted lines of the branch and no line of a binary file", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.write("three.txt", "1\n2\n3\n");
+  fs.writeFileSync(path.join(repo.root, "bin.dat"), Buffer.from([0, 1, 2, 0, 255]));
+  repo.git("add", "three.txt", "bin.dat");
+  repo.git("commit", "-q", "-m", "more");
+  assert.strictEqual(report(repo).changedLines, 5);
+});
+
+test("preflight hashes the first 100 commits ahead and leaves the rest null", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  for (let index = 0; index < 100; index += 1) repo.git("commit", "--allow-empty", "-q", "-m", `empty ${index}`);
+  const hashes = report(repo).commits.map((/** @type {{ diffHash: string | null }} */ commit) => commit.diffHash);
+  assert.deepStrictEqual([hashes.length, hashes.slice(0, 100).every((hash) => typeof hash === "string"), hashes[100]], [101, true, null]);
+});
+
+test("preflight lists pull request templates of the root, .github and docs in any case, and refuses a symlink", NO_WINDOWS, () => {
+  const repo = featureBranch();
+  for (const file of ["PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template.md", "docs/Pull_Request_Template.md", ".github/PULL_REQUEST_TEMPLATE/bug.md", ".github/PULL_REQUEST_TEMPLATE/$(touch${IFS}x).md", ".github/PULL_REQUEST_TEMPLATE/two words.md", "notes/pull_request_template.md"]) repo.write(file, "## What\n");
+  fs.symlinkSync("../../PULL_REQUEST_TEMPLATE.md", path.join(repo.root, ".github", "PULL_REQUEST_TEMPLATE", "link.md"));
+  repo.git("add", ".");
+  repo.git("commit", "-q", "-m", "templates");
+  const result = report(repo);
+  assert.deepStrictEqual(result.templates, [".github/PULL_REQUEST_TEMPLATE/bug.md", ".github/pull_request_template.md", "PULL_REQUEST_TEMPLATE.md", "docs/Pull_Request_Template.md"]);
+  assert.deepStrictEqual(result.refusedTemplates, [".github/PULL_REQUEST_TEMPLATE/$(touch${IFS}x).md", ".github/PULL_REQUEST_TEMPLATE/link.md", ".github/PULL_REQUEST_TEMPLATE/two words.md"]);
 });
