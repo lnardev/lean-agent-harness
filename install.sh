@@ -304,7 +304,7 @@ copy_dir() {
     if [ "${3:-}" = "skip-extras" ]; then
       case " $EXCLUDED " in *" $name "*) continue ;; esac
     fi
-    stage="$(mktemp -d)"
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/lah-stage.XXXXXX")"
     if ! cp -R "$entry" "$stage/" || ! find "$stage" -name '.*' -prune -exec rm -rf {} + || ! cp -R "$stage/$name" "$2/"; then
       rm -rf "$stage"
       return 1

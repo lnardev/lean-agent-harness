@@ -720,15 +720,11 @@ test("a dotfile the user already keeps inside a deployed skill survives a reinst
 });
 
 for (const broken of [false, true]) {
-  test(`install.sh leaves no staging directory in TMPDIR (${broken ? "when a copy fails" : "after a normal install"})`, (t) => {
+  test(`install.sh leaves no staging directory in TMPDIR (${broken ? "when a copy fails" : "after a normal install"})`, () => {
     const payload = copyPayload();
-    const unreadable = path.join(payload, "skills", "commit", "SKILL.md");
-    if (broken) {
-      fs.chmodSync(unreadable, 0o000);
-      t.after(() => fs.chmodSync(unreadable, 0o644));
-    }
     const home = tmpDir();
     const scratch = tmpDir();
+    if (broken) seedUserSkill(home, "skills/commit", "a file where the installer needs the directory\n");
 
     const sh = spawnSync("bash", [path.join(payload, "install.sh"), "--local", "--all"], {
       cwd: home,
