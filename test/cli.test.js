@@ -305,6 +305,13 @@ test("each SKILL.md stays within 3000 bytes and every referenced file ships", ()
   }
 });
 
+/** @returns {string} the orchestrate skill followed by the reference files it points to */
+function orchestrateWithReferences() {
+  const dir = path.join(PKG_ROOT, "skills", "orchestrate");
+  const references = fs.readdirSync(path.join(dir, "references")).sort().map((name) => fs.readFileSync(path.join(dir, "references", name), "utf8"));
+  return [fs.readFileSync(path.join(dir, "SKILL.md"), "utf8"), ...references].join("\n");
+}
+
 test("workflow skills define risk tiers and fresh-context verification for high risk", () => {
   const skill = (name) => fs.readFileSync(path.join(PKG_ROOT, "skills", name, "SKILL.md"), "utf8");
   assert.match(skill("plan-flow"), /\*\*Risk:\*\* low\|high/, "plan-flow must tag each slice with a risk tier");
@@ -312,7 +319,7 @@ test("workflow skills define risk tiers and fresh-context verification for high 
     assert.match(skill(name), /Risk: high/, `${name}: high-risk path`);
     assert.match(skill(name), /fresh context/i, `${name}: fresh-context verifier`);
   }
-  assert.match(skill("orchestrate"), /<command>: <observed result>/, "orchestrate: verifier report format");
+  assert.match(orchestrateWithReferences(), /<command>: <observed result>/, "orchestrate: verifier report format");
   assert.match(agentsMd, /Risk Tier|high-risk/i, "AGENTS.md must name the high-risk items once");
 });
 
@@ -325,8 +332,37 @@ test("the 400-line change budget is defined once in orchestrate and enforced at 
   assert.match(orchestrate, /never shrink/i, "orchestrate: no diff shrinking");
 });
 
+test("orchestrate runs every pending slice by default and names each stop condition once", () => {
+  const text = fs.readFileSync(path.join(PKG_ROOT, "skills", "orchestrate", "SKILL.md"), "utf8");
+  const section = (heading) => text.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+
+  assert.doesNotMatch(text, /default: the first pending slice/, "a run no longer ends after one slice");
+  assert.match(text, /every pending slice, in order/, "default: all pending slices");
+  assert.match(text, /named slice runs alone/, "an argument still selects one slice");
+  assert.match(text, /already marked `- \[x\]`.*not rerun/, "a finished slice is reported, not rerun");
+
+  const stops = section("Stops");
+  assert.notStrictEqual(stops, "", "a Stops section lists when the run ends");
+  for (const [condition, pattern] of [
+    ["failed DoD", /failed DoD/g],
+    ["Circuit Breaker", /Circuit Breaker/g],
+    ["high-risk verification", /`Risk: high`/g],
+    ["change budget", /400 changed lines/g],
+    ["dirty files", /precondition 3/g],
+  ]) {
+    assert.strictEqual(stops.match(pattern)?.length, 1, `Stops names ${condition} once`);
+  }
+  assert.match(stops, /precondition 3[^.]*`commit`/, "dirty files ask for commit first");
+
+  assert.strictEqual(text.match(/review-audit/g)?.length, 1, "review-audit is requested once");
+  const closing = text.trimEnd().split("\n").pop();
+  assert.match(closing, /review-audit/, "the request sits in the closing paragraph");
+  assert.match(closing, /remain.*`- \[ \]`/, "a stopped run says which slices remain");
+  assert.match(section("Definition of Done (all required before `- [x]`)"), /earlier slices of this plan/, "files of earlier slices count as related");
+});
+
 test("verification evidence is a hash of the working diff, so it goes stale on any edit", () => {
-  const orchestrate = fs.readFileSync(path.join(PKG_ROOT, "skills", "orchestrate", "SKILL.md"), "utf8");
+  const orchestrate = orchestrateWithReferences();
   const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
   for (const [name, text] of [["orchestrate", orchestrate], ["review-audit", review]]) {
     assert.match(text, /git diff HEAD \| git hash-object --stdin/, `${name}: hash of the uncommitted diff`);
@@ -401,7 +437,7 @@ test("plan-flow records a clean baseline and pins edge cases, and stays read-onl
 });
 
 test("orchestrate ends every slice with a fixed report table", () => {
-  const text = fs.readFileSync(path.join(PKG_ROOT, "skills", "orchestrate", "SKILL.md"), "utf8");
+  const text = orchestrateWithReferences();
   assert.match(text, /## Slice report/, "orchestrate: report section");
   assert.match(text, /\| Slice \| Files \| RED \| GREEN \| Deviations from plan \| Diff hash \|/, "orchestrate: report columns");
   assert.match(text, /exact test summary line/i, "orchestrate: RED and GREEN quote the runner");
