@@ -42,6 +42,7 @@ test("preflight reports a clean feature branch against the default branch", { sk
     origin: true,
     commits: [{ sha: repo.git("rev-parse", "HEAD").trim(), subject: "work" }],
     untracked: [],
+    untrackedTotal: 0,
     secrets: [],
     blockers: [],
   });
@@ -158,13 +159,31 @@ test("preflight without origin compares against --base, main or master, and bloc
   assert.deepStrictEqual(report(repo).blockers, ["cannot determine the base branch; pass --base"]);
 });
 
-test("preflight exits 2 without printing the credentials of a failing remote", () => {
+/** @param {string} url what a fake git claims it failed to reach @returns {string} the stderr of a preflight that exits 2 */
+function failureShowing(url) {
   const shim = tmpDir("lah-shim-");
-  fs.writeFileSync(path.join(shim, "git"), "#!/bin/sh\necho \"fatal: unable to access 'https://user:placeholder@example.invalid/r.git/'\" >&2\nexit 128\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(shim, "git"), `#!/bin/sh\necho "fatal: unable to access '${url}'" >&2\nexit 128\n`, { mode: 0o755 });
   const res = run(shim, [], { ...isolatedEnv(), PATH: shim });
   assert.strictEqual(res.status, 2);
-  assert.match(res.stderr, /https:\/\/example\.invalid\/r\.git/);
-  assert.doesNotMatch(res.stderr, /placeholder/);
+  return res.stderr;
+}
+
+const NO_WINDOWS = { skip: process.platform === "win32" ? "the fake git is a shell script" : false };
+
+test("preflight exits 2 without printing the credentials of a failing remote", NO_WINDOWS, () => {
+  const stderr = failureShowing("https://user:placeholder@example.invalid/r.git/");
+  assert.match(stderr, /https:\/\/example\.invalid\/r\.git/);
+  assert.doesNotMatch(stderr, /placeholder/);
+});
+
+test("preflight hides a password with a slash and an access token in the query of a failing remote", NO_WINDOWS, () => {
+  const stderr = `${failureShowing("https://user:place/holder@example.invalid/r.git")}${failureShowing("https://example.invalid/r.git?access_token=placeholder&x=1")}`;
+  assert.doesNotMatch(stderr, /holder|placeholder/);
+  assert.match(stderr, /example\.invalid\/r\.git/);
+});
+
+test("preflight leaves a URL without credentials intact, even with an @ in its path", NO_WINDOWS, () => {
+  assert.match(failureShowing("https://example.invalid/a@b/r.git"), /https:\/\/example\.invalid\/a@b\/r\.git/);
 });
 
 test("preflight runs when installed inside a project whose package.json declares ES modules", { skip: SKIP }, () => {
@@ -300,4 +319,30 @@ test("preflight reads no file contents: in a blob-less partial clone it fetches 
   assert.strictEqual(res.status, 0, res.stderr);
   assert.deepStrictEqual(JSON.parse(res.stdout).secrets, ["dummy.key"]);
   assert.deepStrictEqual(missing(), before);
+});
+
+test("preflight lists at most 50 untracked files and counts them all, leaving the state folders out", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.write(".tasks/current.md", "x\n");
+  for (let index = 0; index < 50; index += 1) repo.write(`new/f${String(index).padStart(2, "0")}.txt`, "x\n");
+  const exact = report(repo);
+  assert.deepStrictEqual([exact.untracked.length, exact.untrackedTotal], [50, 50]);
+  repo.write("new/f50.txt", "x\n");
+  const over = report(repo);
+  assert.deepStrictEqual([over.untracked.length, over.untrackedTotal, over.untracked[0], over.blockers], [50, 51, "new/f00.txt", []]);
+});
+
+test("preflight leaves FETCH_HEAD and the index of the repository as they were, also from a subdirectory", { skip: SKIP }, () => {
+  const repo = featureBranch();
+  repo.git("push", "-q", "origin", "main:refs/heads/other");
+  repo.git("fetch", "-q", "origin", "other");
+  const fetchHead = path.join(repo.root, ".git", "FETCH_HEAD");
+  const index = path.join(repo.root, ".git", "index");
+  const later = new Date(Date.now() + 60000);
+  fs.utimesSync(path.join(repo.root, "a.txt"), later, later);
+  const before = [fs.readFileSync(fetchHead, "utf8"), fs.readFileSync(index)];
+  repo.write("sub/x.txt", "x\n");
+  assert.strictEqual(run(path.join(repo.root, "sub")).status, 0);
+  assert.strictEqual(fs.readFileSync(fetchHead, "utf8"), before[0], "FETCH_HEAD");
+  assert.ok(fs.readFileSync(index).equals(before[1]), "index");
 });

@@ -125,7 +125,7 @@ test("pull-request stops or degrades instead of guessing", () => {
     "with a rejected push": /Rejected or failed: report it and stop; no pull, rebase, merge or pull request change/,
     "with an open pull request": /An open one: `gh pr edit <number> /,
     "when a draft is asked": /plus `--draft` when the user asked for a draft/,
-    "without gh, login or origin": /Missing `gh`, a login or `origin` \(`origin: false`\) is not a failure.*print the title and body and say that no pull request was created/,
+    "without gh, login or origin": /After a preflight that exits 0, missing `gh`, a `gh` login or `origin` \(`origin: false`\) is not a failure.*print the title and body and say that no pull request was created/,
     "with an unreviewed commit": /The body calls any other commit unreviewed/,
     "with a blocking verdict": /approving `review-audit` verdict.*A blocking verdict never counts/,
   };

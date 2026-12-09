@@ -5,7 +5,7 @@ const { spawnSync } = require("node:child_process");
 
 /**
  * @typedef {{ sha: string, subject: string }} Commit
- * @typedef {{ branch: string | null, base: string | null, origin: boolean, commits: Commit[], untracked: string[], secrets: string[], blockers: string[] }} Report
+ * @typedef {{ branch: string | null, base: string | null, origin: boolean, commits: Commit[], untracked: string[], untrackedTotal: number, secrets: string[], blockers: string[] }} Report
  */
 
 const USAGE = "usage: preflight.js [--base <branch>]";
@@ -19,19 +19,23 @@ const SECRET_NAME = /^(\.env.*|.*\.(pem|key)|id_(rsa|dsa|ecdsa|ed25519).*)$/s;
 /** The names among those that hold none: the example environment file, public SSH keys and source files such as `id_rsa_test.go`. */
 const HARMLESS_NAME = /^(\.env\.example|id_.*\.(pub|c|cjs|cpp|cs|go|h|java|js|jsx|kt|mjs|php|py|rb|rs|swift|ts|tsx))$/s;
 const SECRET_DIRECTORY = ".ssh";
+/** Untracked files listed in the report; the rest are only counted, so a missing .gitignore cannot flood the agent. */
+const MAX_UNTRACKED = 50;
 const TIMEOUT_MS = 60000;
 const MAX_BUFFER = 64 * 1024 * 1024;
 
-/** @param {string} text @returns {string} the text without the user or token of any URL */
+/** @param {string} text @returns {string} the text without the user, password or query of any URL */
 function redact(text) {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s'"]*@/gi, "$1");
+  return text
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)(?:[^/\s'"@]*|[^/\s'"@:]+:[^\s'"@]*)@/gi, "$1")
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s'"?]*)\?[^\s'"]*/gi, "$1?<redacted>");
 }
 
-/** @param {string[]} args runs git without a shell, stdin or prompts, on the real objects (no replace refs) */
+/** @param {string[]} args runs git without a shell, stdin or prompts, on the real objects (no replace refs), taking no optional lock */
 function tryGit(args) {
   return spawnSync("git", args, {
     encoding: "utf8",
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1" },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_NO_REPLACE_OBJECTS: "1", GIT_OPTIONAL_LOCKS: "0" },
     stdio: ["ignore", "pipe", "pipe"],
     timeout: TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
@@ -56,7 +60,9 @@ function hasCommit(ref) {
 function readTree(report) {
   const entries = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").split("\0").filter(Boolean);
   const untracked = entries.filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(3));
-  report.untracked = untracked.filter((file) => !STATE_DIRS.some((dir) => file.startsWith(dir)));
+  const own = untracked.filter((file) => !STATE_DIRS.some((dir) => file.startsWith(dir)));
+  report.untracked = own.slice(0, MAX_UNTRACKED);
+  report.untrackedTotal = own.length;
   if (untracked.length < entries.length) report.blockers.push("uncommitted changes");
 }
 
@@ -95,7 +101,8 @@ function resolveBase(report, requested) {
 }
 
 /**
- * Updates only the remote-tracking ref of the base: `--refmap=` keeps a configured refspec away from local branches.
+ * Updates only the remote-tracking ref of the base and the objects it needs: `--refmap=` keeps a configured refspec
+ * away from local branches and `--no-write-fetch-head` leaves a FETCH_HEAD the user may be about to merge.
  * @param {Report} report @param {string} base @returns {string | null}
  */
 function fetchBase(report, base) {
@@ -104,7 +111,7 @@ function fetchBase(report, base) {
     return null;
   }
   const ref = `refs/remotes/origin/${base}`;
-  git("fetch", "--quiet", "--refmap=", "--no-tags", "--no-recurse-submodules", "origin", `+refs/heads/${base}:${ref}`);
+  git("fetch", "--quiet", "--refmap=", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin", `+refs/heads/${base}:${ref}`);
   return ref;
 }
 
@@ -149,13 +156,13 @@ function readSecrets(report, ref) {
 }
 
 /**
- * Reads the state of the current branch. Its only write is the remote-tracking ref of the base.
+ * Reads the state of the current branch. It writes only the remote-tracking ref of the base and fetched objects.
  * @param {string | null} requested the branch given with --base
  * @returns {Report}
  */
 function inspect(requested) {
   /** @type {Report} */
-  const report = { branch: null, base: null, origin: false, commits: [], untracked: [], secrets: [], blockers: [] };
+  const report = { branch: null, base: null, origin: false, commits: [], untracked: [], untrackedTotal: 0, secrets: [], blockers: [] };
   report.origin = git("remote").split("\n").includes("origin");
   // Only git's newline is removed: trim() would also drop characters such as U+00A0 and name another branch.
   const branch = git("branch", "--show-current").replace(/\n$/, "");

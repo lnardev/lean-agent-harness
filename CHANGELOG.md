@@ -7,6 +7,7 @@ All notable changes to this project are documented here. Format based on [Keep a
 ### Fixed
 
 - The site's `og:url` points to `https://lean-harness.pages.dev/` instead of the old GitHub Pages address.
+- `pull-request` preflight no longer overwrites `FETCH_HEAD` or takes an index lock, hides passwords that contain a slash and tokens in a URL query when a git call fails, and lists at most 50 untracked files together with their total. Missing `gh`, a login or `origin` is no longer described as both a failure and not one.
 
 ## [3.6.2] - 2026-12-04
 
