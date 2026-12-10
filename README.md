@@ -265,7 +265,7 @@ Only `SKILL.md` is required.
 
 ### Memory
 
-The `memory` skill (an extra, omitted by `--profile core`) keeps project context in a SQLite database (`.memory/memory.db`, via `node:sqlite` and FTS5, Node 24+) with a Markdown mirror beside it, found from any subdirectory of the project: `context` gives a capped recall at session start (the checkpoint and session summary newest first, one line for the rest, each with the commits since it was saved and a mark where text was cut), `search` finds entries, `forget` drops a stale one, and `save` refuses entries without evidence or with obvious secrets. A checkpoint covers long conversations. Add `.memory/` to `.gitignore`; it is personal and never holds secrets.
+The `memory` skill (an extra, omitted by `--profile core`) keeps project context in a SQLite database (`.memory/memory.db`, via `node:sqlite` and FTS5, Node 24+) with a Markdown mirror beside it, found from any subdirectory of the project: `context` gives a capped recall at session start (the checkpoint and session summary newest first, one line for the rest, each with the commits since it was saved and a mark where text was cut, preceded inside git by the branch, `HEAD`, changed files and pending tasks read at that moment), `search` finds entries, `forget` drops a stale one, and `save` refuses entries without evidence or with obvious secrets. A checkpoint covers long conversations. Add `.memory/` to `.gitignore`; it is personal and never holds secrets.
 
 ## Project structure
 
