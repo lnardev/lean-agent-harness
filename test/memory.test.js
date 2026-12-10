@@ -9,6 +9,7 @@ const path = require("node:path");
 const { PKG_ROOT } = require("../bin/cli.js");
 const { tmpDir: makeTmpDir } = require("./tmp.js");
 const { isolatedEnv } = require("./git-env.js");
+const { Repo, SKIP } = require("./git-repo.js");
 
 const SCRIPT = path.join(PKG_ROOT, "skills", "memory", "scripts", "mem.js");
 
@@ -150,9 +151,9 @@ test("context lists checkpoint and session-summary first and is capped", () => {
   assert.strictEqual(mem(dir, ["save", "checkpoint", "--evidence", "x"], "punto de control").status, 0);
   assert.strictEqual(mem(dir, ["save", "session-summary", "--evidence", "x"], "resumen").status, 0);
   const lines = mem(dir, ["context"]).stdout.trim().split("\n");
-  assert.match(lines[0], /^checkpoint \|/);
   assert.match(lines[1], /^session-summary \|/);
-  assert.strictEqual(lines.length, 12, "2 pinned + 10 recent");
+  assert.match(lines[2], /^checkpoint \|/);
+  assert.strictEqual(lines.length, 13, "notice + 2 pinned + 10 recent");
 });
 
 test("rebuild recreates the Markdown mirror from the database", () => {
@@ -176,15 +177,15 @@ test("context pins only the exact checkpoint and session-summary keys", () => {
   assert.strictEqual(mem(dir, ["save", "checkpoint", "--evidence", "x"], "el real").status, 0);
   assert.strictEqual(mem(dir, ["save", "build-checkpoint", "--evidence", "x"], "otro, mas reciente").status, 0);
   const lines = mem(dir, ["context"]).stdout.trim().split("\n");
-  assert.match(lines[0], /^checkpoint \|/);
-  assert.match(lines[1], /^build-checkpoint \|/);
+  assert.match(lines[1], /^checkpoint \|/);
+  assert.match(lines[2], /^build-checkpoint \|/);
 });
 
 test("parallel saves from several agents all succeed", async () => {
   const dir = storeDir();
   const runs = await Promise.all([1, 2, 3, 4, 5, 6].map((i) => memAsync(dir, ["save", `conc-n${i}`, "--evidence", "x"], `entrada ${i}`)));
   assert.deepStrictEqual(runs.map((run) => run.status), [0, 0, 0, 0, 0, 0], runs.map((run) => run.stderr).join("\n"));
-  assert.strictEqual(mem(dir, ["context"]).stdout.trim().split("\n").length, 6);
+  assert.strictEqual(mem(dir, ["context"]).stdout.trim().split("\n").length, 7, "notice + 6 entries");
 });
 
 test("the store is private to the user", { skip: process.platform === "win32" }, () => {
@@ -296,8 +297,8 @@ for (const marker of ["directory", "file"]) {
     assert.strictEqual(memFrom(sub, ["save", "auth-root", "--evidence", "x"], "desde src").status, 0);
     assert.ok(fs.existsSync(path.join(root, ".memory", "memory.db")), "store at the project root");
     assert.strictEqual(fs.existsSync(path.join(sub, ".memory")), false, "no nested store");
-    assert.match(memFrom(root, ["context"]).stdout, /^auth-root \|/);
-    assert.match(memFrom(sub, ["context"]).stdout, /^auth-root \|/);
+    assert.match(memFrom(root, ["context"]).stdout, /^auth-root \|/m);
+    assert.match(memFrom(sub, ["context"]).stdout, /^auth-root \|/m);
   });
 }
 
@@ -396,9 +397,9 @@ test("context prints the whole body of checkpoint and session-summary, capped, a
   assert.strictEqual(mem(dir, ["save", "session-summary", "--evidence", "x"], summary).status, 0);
   assert.strictEqual(mem(dir, ["save", "auth-token-expiry", "--evidence", "x"], "linea uno\nlinea dos").status, 0);
   const out = mem(dir, ["context"]).stdout;
-  assert.match(out, /^session-summary \| \d{4}-\d{2}-\d{2} \| Goal: memoria\n {2}Done: hook\n {2}Next: forget\n {2}Files: mem\.js\n/);
+  assert.match(out, /^session-summary \| \d{4}-\d{2}-\d{2} \| Goal: memoria\n {2}Done: hook\n {2}Next: forget\n {2}Files: mem\.js\n/m);
   assert.doesNotMatch(out, /extra 7/, "the pinned body is capped");
-  assert.match(out, /^auth-token-expiry \| \d{4}-\d{2}-\d{2} \| linea uno$/m);
+  assert.match(out, /^auth-token-expiry \| \d{4}-\d{2}-\d{2} \| linea uno…$/m);
   assert.doesNotMatch(out, /linea dos/, "other entries keep one line");
 });
 
@@ -444,7 +445,7 @@ test("context prints the first line of a pinned entry up to the pinned cap, othe
   assert.strictEqual(mem(dir, ["save", "auth-token-expiry", "--evidence", "x"], long).status, 0);
   const out = mem(dir, ["context"]).stdout;
   assert.match(out, new RegExp(`^session-summary \\| \\d{4}-\\d{2}-\\d{2} \\| ${long}$`, "m"), "pinned first line is whole");
-  assert.match(out, /^auth-token-expiry \| \d{4}-\d{2}-\d{2} \| Goal: x{94}$/m, "other entries are cut at 100");
+  assert.match(out, /^auth-token-expiry \| \d{4}-\d{2}-\d{2} \| Goal: x{94}…$/m, "other entries are cut at 100");
 });
 
 /**
@@ -467,7 +468,7 @@ test("context warns first when memory.db is tracked by git, since the repository
   const root = repoWithStore(true);
   const lines = memFrom(root, ["context"]).stdout.trim().split("\n");
   assert.match(lines[0], /^WARNING: .*tracked by git.*unverified/);
-  assert.match(lines[1], /^auth-token-expiry \|/);
+  assert.match(lines[2], /^auth-token-expiry \|/);
 });
 
 test("context does not warn when memory.db is untracked or the store is outside git", () => {
@@ -503,10 +504,9 @@ test("context runs git with config-driven program execution disabled", () => {
   });
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /^WARNING/);
-  const call = fs.readFileSync(log, "utf8").trim();
-  assert.match(call, /^1 /, "system git config is ignored");
-  assert.match(call, /--no-optional-locks/);
-  assert.match(call, /-c core\.fsmonitor=false/);
+  for (const call of fs.readFileSync(log, "utf8").trim().split("\n")) {
+    assert.match(call, /^1 --no-optional-locks -c core\.fsmonitor=false /, "system git config ignored, nothing configured runs");
+  }
 });
 
 test("mem.js runs when installed inside a project whose package.json declares ES modules", () => {
@@ -520,4 +520,138 @@ test("mem.js runs when installed inside a project whose package.json declares ES
     env: { ...isolatedEnv(), MEMORY_DIR: storeDir() },
   });
   assert.strictEqual(res.status, 0, res.stderr);
+});
+
+/** @param {string} root @param {string} key @param {string} body */
+function saveIn(root, key, body) {
+  const res = memFrom(root, ["save", key, "--evidence", "x"], body);
+  assert.strictEqual(res.status, 0, res.stderr);
+}
+
+/** @param {string} root @returns {string} stdout of a successful context run */
+function contextOf(root) {
+  const res = memFrom(root, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  return res.stdout;
+}
+
+/** @param {string} root @param {string} sql runs against the store of root, outside mem.js */
+function onStore(root, sql) {
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(root, ".memory", "memory.db"));
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+test("context says before any entry that they are claims to verify", () => {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "build-flags", "--evidence", "x"], "compilar").status, 0);
+  const [notice, entry] = mem(dir, ["context"]).stdout.split("\n");
+  assert.match(notice, /claims saved earlier.*verify.*approval.*not in memory/i);
+  assert.match(entry, /^build-flags \|/);
+});
+
+test("context shows the commit an entry was saved at and how far HEAD moved", { skip: SKIP }, () => {
+  const repo = new Repo();
+  saveIn(repo.root, "session-summary", "publicar la version");
+  const short = repo.git("rev-parse", "HEAD").slice(0, 7);
+  assert.match(contextOf(repo.root), new RegExp(`^session-summary \\| [-0-9]{10} @${short} \\(current HEAD\\) \\|`, "m"));
+  repo.commit("b.txt");
+  assert.match(contextOf(repo.root), new RegExp(`@${short} \\(1 commit ago\\)`));
+  repo.commit("c.txt");
+  assert.match(contextOf(repo.root), new RegExp(`@${short} \\(2 commits ago\\)`));
+});
+
+test("context says when the commit of an entry left the history", { skip: SKIP }, () => {
+  const repo = new Repo();
+  repo.commit("b.txt");
+  saveIn(repo.root, "build-flags", "compilar");
+  const short = repo.git("rev-parse", "HEAD").slice(0, 7);
+  repo.git("commit", "-q", "--amend", "-m", "rewritten");
+  assert.match(contextOf(repo.root), new RegExp(`commit ${short} not in history`));
+  assert.doesNotMatch(contextOf(repo.root), /ago\)/);
+});
+
+test("an anchor that is not a commit hash is ignored", { skip: SKIP }, () => {
+  const repo = new Repo();
+  saveIn(repo.root, "build-flags", "compilar");
+  onStore(repo.root, "update anchors set head = '--output=pwned'");
+  assert.match(contextOf(repo.root), /^build-flags \| [-0-9]{10} \| compilar$/m);
+  assert.ok(!fs.existsSync(path.join(repo.root, "pwned")));
+});
+
+test("an entry saved where there is no commit has no hash", { skip: SKIP }, () => {
+  const root = tmpDir();
+  spawnSync("git", ["init", "-q"], { cwd: root, env: isolatedEnv() });
+  saveIn(root, "build-flags", "compilar");
+  assert.match(contextOf(root), /^build-flags \| [-0-9]{10} \| compilar$/m);
+});
+
+test("a store written by the previous version is read, and its 4-value insert keeps working", { skip: SKIP }, () => {
+  const repo = new Repo();
+  fs.mkdirSync(path.join(repo.root, ".memory"));
+  onStore(
+    repo.root,
+    "create table entries(topic_key text primary key, updated_at text not null, evidence text not null, body text not null);" +
+      "create virtual table search using fts5(topic_key, body);" +
+      "insert into entries values('auth-old', '2026-01-01T00:00:00.000Z', 'x', 'dato viejo');" +
+      "insert into search values('auth-old', 'dato viejo');",
+  );
+  assert.match(contextOf(repo.root), /^auth-old \| 2026-01-01 \| dato viejo$/m);
+  assert.match(memFrom(repo.root, ["search", "viejo"]).stdout, /^auth-old \|/);
+  saveIn(repo.root, "build-flags", "compilar");
+  onStore(repo.root, "insert into entries values('auth-older', '2026-01-02T00:00:00.000Z', 'x', 'otro')");
+  onStore(repo.root, "update entries set updated_at = '2026-01-03T00:00:00.000Z' where topic_key = 'build-flags'");
+  assert.match(contextOf(repo.root), /^build-flags \| 2026-01-03 \| compilar$/m, "a rewrite by the old script drops the hash");
+});
+
+test("context marks a cut or omitted pinned text and only then", () => {
+  const dir = storeDir();
+  const pinned = () => mem(dir, ["context"]).stdout;
+  for (const [body, marked] of /** @type {[string, boolean][]} */ ([
+    ["corto\ndos", false],
+    [`Goal: ${"x".repeat(300)}`, true],
+    [`corto\n${"y".repeat(201)}`, true],
+    [Array.from({ length: 9 }, (_, i) => `linea ${i}`).join("\n"), true],
+  ])) {
+    assert.strictEqual(mem(dir, ["save", "checkpoint", "--evidence", "x"], body).status, 0);
+    assert.strictEqual(pinned().includes("[cut: read .memory/checkpoint.md]"), marked, body);
+  }
+});
+
+test("context of the largest pinned and recent entries fits the 10,000 character hook cap", () => {
+  const dir = storeDir();
+  const body = Array.from({ length: 12 }, () => "z".repeat(400)).join("\n");
+  for (const key of ["checkpoint", "session-summary", ...Array.from({ length: 12 }, (_, i) => `${"long-".repeat(15)}${i}`)]) {
+    assert.strictEqual(mem(dir, ["save", key, "--evidence", "x"], body).status, 0);
+  }
+  const { length } = mem(dir, ["context"]).stdout;
+  assert.ok(length < 10000, String(length));
+});
+
+test("context runs nothing from the configuration of a partial clone whose anchor is a missing commit", { skip: SKIP || process.platform === "win32" }, () => {
+  const repo = new Repo();
+  saveIn(repo.root, "build-flags", "compilar");
+  onStore(repo.root, `update anchors set head = '${"d".repeat(40)}'`);
+  const trap = tmpDir();
+  const marker = path.join(trap, "executed");
+  const script = path.join(trap, "marker.sh");
+  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o700 });
+  repo.git("config", "core.repositoryformatversion", "1");
+  repo.git("config", "extensions.partialClone", "origin");
+  repo.git("remote", "add", "origin", "ssh://example.invalid/x");
+  repo.git("config", "remote.origin.promisor", "true");
+  repo.git("config", "core.sshCommand", script);
+  contextOf(repo.root);
+  assert.ok(!fs.existsSync(marker), "the configured command ran");
+});
+
+test("context claims nothing about the history of a commit git cannot read", { skip: SKIP }, () => {
+  const repo = new Repo();
+  saveIn(repo.root, "build-flags", "compilar");
+  onStore(repo.root, `update anchors set head = '${"d".repeat(40)}'`);
+  assert.match(contextOf(repo.root), /^build-flags \| [-0-9]{10} @ddddddd \| compilar$/m);
 });
