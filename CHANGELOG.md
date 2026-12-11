@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Security
+
+- `memory`: a cloned repository could delete files of the user through a committed `.memory/memory.db-journal`, as soon as the `SessionStart` hook ran; this affects 3.7.0 and earlier. A journal that names another file, or that is not a regular file, is now refused before SQLite opens the database.
+
 ### Changed
 
 - `memory` `context` opens with a notice that entries are claims to verify, shows the commit each one was saved at and how many commits `HEAD` moved since, marks cut text (`[cut: ...]`, `…`) and prints the newer of `checkpoint` and `session-summary` first. The commit is kept in a new `anchors` table, so an older copy of `mem.js` keeps working on the same store.
