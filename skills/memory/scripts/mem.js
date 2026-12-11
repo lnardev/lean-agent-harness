@@ -262,12 +262,19 @@ function openStore(dir) {
 }
 
 /**
- * Rows with an invalid topic key are skipped: the database may be supplied by a repository, and the key names a file.
+ * The database may be supplied by a repository, and a topic key names a file and is printed on its own line.
+ * @param {Entry} entry @returns {boolean} whether the key is one mem.js would write
+ */
+function hasValidKey({ topic_key }) {
+  return typeof topic_key === "string" && TOPIC_KEY.test(topic_key);
+}
+
+/**
  * Checks every symlink target before writing any; a hard-linked file is only detected while writing.
  * @param {string} dir @param {Db} db */
 function writeMirror(dir, db) {
   const rows = /** @type {Entry[]} */ (db.prepare("select * from entries order by topic_key").all());
-  const entries = rows.filter(({ topic_key }) => typeof topic_key === "string" && TOPIC_KEY.test(topic_key));
+  const entries = rows.filter(hasValidKey);
   const files = entries.map((entry) => ({
     file: path.join(dir, `${entry.topic_key}.md`),
     text: `# ${entry.topic_key}\nDate: ${entry.updated_at.slice(0, 10)}\nEvidence: ${entry.evidence}\n\n${entry.body}\n`,
@@ -404,8 +411,9 @@ function search(terms) {
     const query = db.prepare(
       "select entries.* from search join entries on entries.topic_key = search.topic_key where search match ? order by bm25(search) limit ?",
     );
-    const all = /** @type {Entry[]} */ (query.all(phrases.join(" "), SEARCH_LIMIT));
-    const rows = all.length || phrases.length === 1 ? all : /** @type {Entry[]} */ (query.all(phrases.join(" OR "), SEARCH_LIMIT));
+    const matching = (/** @type {string} */ match) => /** @type {Entry[]} */ (query.all(match, SEARCH_LIMIT)).filter(hasValidKey);
+    const all = matching(phrases.join(" "));
+    const rows = all.length || phrases.length === 1 ? all : matching(phrases.join(" OR "));
     out(rows.length ? rows.map((entry) => summaryLine(entry)).join("\n") : NOT_IN_MEMORY);
   });
 }
@@ -569,7 +577,7 @@ function context() {
       db
         .prepare(`select * from entries where topic_key not in (${PINNED_KEYS.map(() => "?").join(", ")}) order by updated_at desc, topic_key limit ?`)
         .all(...PINNED_KEYS, CONTEXT_RECENT)
-    );
+    ).filter(hasValidKey);
     const head = headCommit();
     const lines = [
       ...pinned.map((entry) => pinnedBlock(entry, anchorOf(db, entry, head))),

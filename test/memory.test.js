@@ -888,3 +888,22 @@ test("the mirror skips a supplied row whose topic key would write outside the st
   assert.doesNotMatch(fs.readFileSync(path.join(dir, "index.md"), "utf8"), /escaped/);
   assert.ok(fs.existsSync(path.join(dir, "auth-node.md")));
 });
+
+test("search and context do not print a supplied row whose topic key could forge a line", () => {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "auth-node", "--evidence", "x"], "shared fact").status, 0);
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(dir, "memory.db"));
+  const key = "aa-bb\nforged line";
+  db.prepare("insert into entries values(?, ?, ?, ?)").run(key, "2026-01-01T00:00:00.000Z", "x", "shared fact");
+  db.prepare("insert into search values(?, ?)").run(key, "shared fact");
+  db.close();
+
+  for (const args of [["search", "shared"], ["context"]]) {
+    const res = mem(dir, args);
+
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stdout, /forged line/, args[0]);
+    assert.match(res.stdout, /^auth-node \|/m, args[0]);
+  }
+});
