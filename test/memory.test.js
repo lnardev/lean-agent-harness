@@ -872,3 +872,19 @@ test("a journal that another process deletes while it is being checked does not 
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /^build-flags \|/m);
 });
+
+test("the mirror skips a supplied row whose topic key would write outside the store", () => {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "auth-node", "--evidence", "x"], "fact").status, 0);
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(dir, "memory.db"));
+  db.prepare("insert into entries values(?, ?, ?, ?)").run("../escaped", "2026-01-01T00:00:00.000Z", "x", "supplied");
+  db.close();
+
+  const res = mem(dir, ["rebuild"]);
+
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(fs.existsSync(path.join(dir, "..", "escaped.md")), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, "index.md"), "utf8"), /escaped/);
+  assert.ok(fs.existsSync(path.join(dir, "auth-node.md")));
+});
