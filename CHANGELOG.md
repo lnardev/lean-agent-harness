@@ -4,6 +4,11 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- `memory` `context` opens with a notice that entries are claims to verify, shows the commit each one was saved at and how many commits `HEAD` moved since, marks cut text (`[cut: ...]`, `…`) and prints the newer of `checkpoint` and `session-summary` first. The commit is kept in a new `anchors` table, so an older copy of `mem.js` keeps working on the same store.
+- Inside a git repository `memory` `context` also prints what it reads at that moment: branch and `HEAD`, up to 10 changed files and up to 8 pending items of `.tasks/current.md`. The task items are not printed when git tracks anything under `.tasks/`, no fact is printed when `core.worktree` moves the root away from the project, and changed files are not listed when the repository configures filter programs, which `git status` would run.
+
 ## [3.7.1] - 2026-12-11
 
 ### Security
