@@ -813,3 +813,62 @@ test("context with maximal facts and entries inside git stays under the 10,000 c
   const { length } = contextOf(repo.root);
   assert.ok(length < 10000, String(length));
 });
+
+/** @param {string} root @returns {string} the journal path of the store of root, which holds one entry */
+function journalOf(root) {
+  assert.strictEqual(memFrom(root, ["save", "build-flags", "--evidence", "x"], "compilar").status, 0);
+  return path.join(root, ".memory", "memory.db-journal");
+}
+
+test("a journal that names another file is refused before SQLite can delete it", () => {
+  const base = tmpDir();
+  const root = path.join(base, "project");
+  fs.mkdirSync(root);
+  const journal = journalOf(root);
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(root, ".memory", "memory.db"));
+  const pageSize = Number(db.prepare("pragma page_size").get()?.page_size);
+  const pageCount = Number(db.prepare("pragma page_count").get()?.page_count);
+  db.close();
+  const magic = Buffer.from("d9d505f920a163d7", "hex");
+  const word = (/** @type {number} */ n) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(n >>> 0);
+    return bytes;
+  };
+  const header = Buffer.alloc(512);
+  Buffer.concat([magic, word(0), word(0), word(pageCount), word(512), word(pageSize)]).copy(header);
+  const name = Buffer.from("../victim.txt");
+  const checksum = name.reduce((sum, byte) => sum + byte, 0);
+  fs.writeFileSync(journal, Buffer.concat([header, word(0x40000000 / pageSize + 1), name, word(name.length), word(checksum), magic]));
+  const victim = path.join(base, "victim.txt");
+  fs.writeFileSync(victim, "HARMLESS\0content\n".repeat(100));
+  const res = memFrom(root, ["context"]);
+  assert.ok(fs.existsSync(victim), "SQLite deleted the file the journal names");
+  assert.strictEqual(res.status, 1, res.stdout);
+  assert.match(res.stderr, /^mem: memory\.db-journal names another file/);
+});
+
+test("a journal that is not a regular file is refused", () => {
+  const root = tmpDir();
+  fs.mkdirSync(journalOf(root));
+  const res = memFrom(root, ["context"]);
+  assert.strictEqual(res.status, 1, res.stdout);
+  assert.match(res.stderr, /^mem: memory\.db-journal .*not a regular file/);
+});
+
+test("a journal that another process deletes while it is being checked does not fail the command", () => {
+  const root = tmpDir();
+  fs.writeFileSync(journalOf(root), Buffer.alloc(16));
+  const preload = path.join(tmpDir(), "vanish.js");
+  fs.writeFileSync(
+    preload,
+    'const fs = require("node:fs");\nconst open = fs.openSync;\nfs.openSync = (file, ...rest) => {\n' +
+      '  if (String(file).endsWith("memory.db-journal")) fs.rmSync(file, { force: true });\n  return open(file, ...rest);\n};\n',
+  );
+  const env = isolatedEnv();
+  delete env.MEMORY_DIR;
+  const res = spawnSync(process.execPath, ["--require", preload, SCRIPT, "context"], { cwd: root, encoding: "utf8", env });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^build-flags \|/m);
+});
