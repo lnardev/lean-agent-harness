@@ -261,9 +261,13 @@ function openStore(dir) {
   return db;
 }
 
-/** Checks every symlink target before writing any; a hard-linked file is only detected while writing. @param {string} dir @param {Db} db */
+/**
+ * Rows with an invalid topic key are skipped: the database may be supplied by a repository, and the key names a file.
+ * Checks every symlink target before writing any; a hard-linked file is only detected while writing.
+ * @param {string} dir @param {Db} db */
 function writeMirror(dir, db) {
-  const entries = /** @type {Entry[]} */ (db.prepare("select * from entries order by topic_key").all());
+  const rows = /** @type {Entry[]} */ (db.prepare("select * from entries order by topic_key").all());
+  const entries = rows.filter(({ topic_key }) => typeof topic_key === "string" && TOPIC_KEY.test(topic_key));
   const files = entries.map((entry) => ({
     file: path.join(dir, `${entry.topic_key}.md`),
     text: `# ${entry.topic_key}\nDate: ${entry.updated_at.slice(0, 10)}\nEvidence: ${entry.evidence}\n\n${entry.body}\n`,
