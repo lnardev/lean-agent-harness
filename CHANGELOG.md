@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-11
+
+### Security
+
+- `memory`: a cloned repository could delete files of the user through a committed `.memory/memory.db-journal`, as soon as the `SessionStart` hook ran; this affects 3.7.0 and earlier. A journal that names another file, or that is not a regular file, is now refused before SQLite opens the database.
+
 ## [3.7.0] - 2026-12-09
 
 ### Changed
