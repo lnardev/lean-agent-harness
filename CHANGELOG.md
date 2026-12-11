@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.7.2] - 2026-12-11
+
 ### Security
 
 - `memory`: a supplied `memory.db` could write Markdown files outside `.memory/` through the topic key of a row, on the next `save`, `forget` or `rebuild`; this affects 3.7.1 and earlier. Rows with an invalid topic key are no longer mirrored.
