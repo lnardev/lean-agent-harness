@@ -1288,6 +1288,132 @@ test("claude hook fails safe: input it cannot read blocks the call instead of le
   }
 });
 
+const loadMatcher = () => require("../guard/core.js").createMatcher(require("../guard/policy.json"));
+
+/** @param {string[]} commands @returns {string[]} the commands no policy rule catches */
+const unasked = (commands) => commands.filter((command) => loadMatcher().ruleHit(command) === undefined);
+
+/** @param {string[]} commands @returns {string[]} the commands some policy rule catches */
+const asked = (commands) => commands.filter((command) => loadMatcher().ruleHit(command) !== undefined);
+
+test("the guard sees a destructive command behind wrappers, substitutions, shells and git options", () => {
+  assert.deepStrictEqual(
+    unasked([
+      'bash -c "rm -rf x"',
+      "sh -ec 'git reset --hard'",
+      'eval "rm -rf x"',
+      "env sudo ls",
+      "echo $(rm -rf x)",
+      'echo "$(rm -rf x)"',
+      "echo `rm -rf x`",
+      "(rm -rf x)",
+      "if true; then rm -rf x; fi",
+      "sleep 1 & rm -rf x",
+      "git -C repo reset --hard",
+      "git --no-pager -c a.b=c push --force",
+      "ls | xargs rm -rf",
+      "timeout -s KILL 5 rm -rf x",
+    ]),
+    [],
+  );
+});
+
+test("quoted prose handed only to commands that read or print it asks nothing", () => {
+  assert.deepStrictEqual(
+    asked([
+      'echo "a; rm -rf x"',
+      'grep -r "foo|sudo rm" src',
+      'git commit -m "drop rm -rf; sudo gone"',
+      "ls # ; rm -rf x",
+    ]),
+    [],
+  );
+});
+
+test("quoted text that something else can run is still asked about", () => {
+  assert.deepStrictEqual(
+    unasked([
+      'ssh host "ls; rm -rf x"',
+      'watch "ls; rm -rf x"',
+      'echo "ls; rm -rf x" | sh',
+      'echo "ls; rm -rf x" > s.sh && ./s.sh',
+      'git -c alias.commit="!sh" commit -m "x; rm -rf y"',
+    ]),
+    [],
+  );
+});
+
+test("a heredoc fed to a shell is checked", () => {
+  assert.deepStrictEqual(
+    unasked(["bash <<EOF\nrm -rf x\nEOF", "bash <<'EOF'\n(rm -rf x)\nEOF", "cat <<EOF\n$(rm -rf x)\nEOF", "cat <<EOF | sh\nrm -rf x\nEOF"]),
+    [],
+  );
+});
+
+test("syntax the parser does not model never silences the plain split", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "echo ${x// #}; rm -rf x",
+      "echo ${x:- #}; rm -rf x",
+      "echo $'\\'' ; rm -rf x ; echo \\'",
+      "echo $[1<<2]\nrm -rf x\n2]",
+      "ls ${a[1<<2]}\nrm -rf x\n2]}",
+      "cat <<$'EOF'\nEOF\nrm -rf x\n$EOF",
+      "cat <<EOF\nEO\\\nF\nrm -rf x\nEOF",
+      "cat <<EOF > notes.md\nrm -rf x\nEOF",
+      "echo 'true; rm -rf x' > .git/hooks/pre-commit && git commit -m wip",
+      "echo 'a; rm -rf x' >> ~/.zshrc",
+    ]),
+    [],
+  );
+});
+
+test("commands that can execute their arguments are never treated as text", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "git grep --open-files-in-pager='sh -c \"true; rm -rf x\"' foo",
+      "git grep -O'true; rm -rf x #' foo",
+      "rg --pre=sh 'a; rm -rf x' f",
+      "printf -v 'a[$(true; rm -rf x)0]' y",
+      "test -v 'a[$(true; rm -rf x)0]'",
+      "./echo 'a; rm -rf x'",
+      "git log --output=.git/hooks/pre-commit --format='x; rm -rf y' && git commit -m wip",
+    ]),
+    [],
+  );
+});
+
+test("a long shell option is checked in linear time", () => {
+  const started = Date.now();
+  loadMatcher().ruleHit(`bash -${"c".repeat(200_000)}1`);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+});
+
+test("a command the guard cannot parse is checked at least as strictly as a plain split", () => {
+  assert.deepStrictEqual(unasked(['echo "a; rm -rf x', "echo 'a\nrm -rf x"]), []);
+});
+
+test("nesting past the parse limit asks instead of passing", () => {
+  let command = "ls";
+  for (let level = 0; level < 8; level++) command = `bash -c ${JSON.stringify(command)}`;
+  assert.strictEqual(loadMatcher().ruleHit(command)?.decision, "ask");
+});
+
+test("very large commands are checked quickly", () => {
+  const started = Date.now();
+  for (const unit of ["env ", "$(", "a; ", "<<a\n", "`", "( "]) {
+    const command = unit.repeat(Math.ceil(100_000 / unit.length));
+    loadMatcher().ruleHit(command);
+    loadMatcher().readsSecret(command);
+  }
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+});
+
+test("the guard denies a secret read behind a wrapper, a substitution or a shell", () => {
+  const readers = ["sudo cat .env", 'echo "$(cat .env)"', 'bash -c "cat .env"', "if true; then cat .env; fi"];
+  assert.deepStrictEqual(readers.filter((command) => !loadMatcher().readsSecret(command)), []);
+});
+
 /** @param {string[]} args @param {string} home */
 function runCliGuard(args, home) {
   return spawnSync(process.execPath, [path.join(PKG_ROOT, "bin", "cli.js"), ...args], {
