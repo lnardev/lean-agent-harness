@@ -1,6 +1,7 @@
 {
   "secrets": {
-    "basenames": [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"],
+    "basenames": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519", ".netrc", ".netrc.*"],
+    "paths": [".aws/credentials", ".config/gh/hosts.yml"],
     "except": [".env.example"],
     "directories": [".ssh"],
     "readers": ["cat", "less", "more", "head", "tail", "grep", "rg", "sed", "awk", "cp", "mv", "scp", "base64", "xxd", "strings", "bat", "nl", "tac", "od", "hexdump", "source", "."]
@@ -9,8 +10,15 @@
     {
       "command": ["rm"],
       "anyOf": ["-rf", "-fr", "-rF", "-Rf", "-fR", "-r", "-R", "--recursive"],
+      "shortFlags": ["r", "R"],
       "decision": "ask",
       "reason": "Recursive delete requires explicit human confirmation."
+    },
+    {
+      "command": ["find"],
+      "anyOf": ["-delete"],
+      "decision": "ask",
+      "reason": "find -delete removes files and requires explicit human confirmation."
     },
     {
       "command": ["git", "reset"],
@@ -20,14 +28,75 @@
     },
     {
       "command": ["git", "push"],
-      "anyOf": ["--force", "-f"],
+      "anyOf": ["--force", "-f", "--force-with-lease", "--delete", "--mirror"],
+      "shortFlags": ["f", "d"],
+      "argPattern": ["^\\+", ":\\+", "^:", "^--force-with-lease="],
       "decision": "ask",
       "reason": "Force push rewrites remote history and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "clean"],
+      "anyOf": ["-f", "-fd", "-fdx", "-df", "-xdf", "--force"],
+      "shortFlags": ["f"],
+      "decision": "ask",
+      "reason": "git clean deletes untracked files and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "branch"],
+      "anyOf": ["-D"],
+      "shortFlags": ["D"],
+      "allOf": [["d", "--delete"], ["f", "--force"]],
+      "decision": "ask",
+      "reason": "Force-deleting a branch can lose commits and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "checkout"],
+      "anyOf": [".", ":/", "--force"],
+      "shortFlags": ["f"],
+      "wholeTree": true,
+      "decision": "ask",
+      "reason": "This discards uncommitted work and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "restore"],
+      "anyOf": [".", ":/"],
+      "wholeTree": true,
+      "unless": ["--staged", "-S"],
+      "unlessOverriddenBy": ["--worktree", "-W"],
+      "decision": "ask",
+      "reason": "This discards uncommitted work and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "switch"],
+      "anyOf": ["--force", "--discard-changes"],
+      "shortFlags": ["f"],
+      "decision": "ask",
+      "reason": "This discards uncommitted work and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "stash", "drop"],
+      "decision": "ask",
+      "reason": "Dropping a stash loses its changes and requires explicit human confirmation."
+    },
+    {
+      "command": ["git", "stash", "clear"],
+      "decision": "ask",
+      "reason": "Clearing the stash loses its changes and requires explicit human confirmation."
+    },
+    {
+      "command": ["dropdb"],
+      "decision": "ask",
+      "reason": "Dropping a database requires explicit human confirmation."
     },
     {
       "command": ["sudo"],
       "decision": "ask",
       "reason": "sudo is not allowed without explicit human confirmation."
     }
-  ]
+  ],
+  "sql": {
+    "clients": ["psql", "mysql", "mariadb", "sqlite3"],
+    "decision": "ask",
+    "reason": "SQL that drops, truncates or may delete every row requires explicit human confirmation."
+  }
 }

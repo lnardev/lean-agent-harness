@@ -20,6 +20,7 @@ Write resilient, fast, deterministic tests. Test behavior and invariants, never 
 - **Name the break:** before writing a test, say which bug would make it fail. If only an intentional change could (wording, a constant), test the behavior that depends on it.
 - **Independent expected values:** literals or hand-checked fixtures, never computed by the code under test or its helpers.
 - **No mock assertions:** a check that only proves a mock exists says nothing. Assert calls when their arguments, count or order are part of the contract.
+- **Self-contained:** a delivered test never reads a fixed commit of this repository's history and keeps `TMPDIR` outside the repository; a throwaway repository it creates may use git.
 - **Mutation check:** before finishing, imagine realistic breakage (wrong branch, missing side effect, empty return, missing validation): some test must fail for each.
 
 ## Edge Cases to Cover

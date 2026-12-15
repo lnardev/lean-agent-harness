@@ -11,9 +11,21 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { hasMatcherFields } = require("./core.js");
 
 const POLICY_PATH = path.join(__dirname, "policy.json");
 const CODEX_DECISION = { ask: "prompt", deny: "forbidden" };
+
+/**
+ * The rules these pattern languages can state without asking for more than the policy does: a rule
+ * with an exception, or one whose flags exist only as matcher fields, is left to the guards that run
+ * the matcher. Extra matcher fields beside `anyOf` only widen it there, so `anyOf` renders alone.
+ *
+ * @template {{anyOf?: string[], unless?: string[], shortFlags?: string[], argPattern?: string[], allOf?: string[][], wholeTree?: boolean}} Rule
+ * @param {Rule[]} shell
+ * @returns {Rule[]}
+ */
+const expressible = (shell) => shell.filter((rule) => !rule.unless && (rule.anyOf || !hasMatcherFields(rule)));
 
 /**
  * Codex rules match command prefixes only, so a flag after other arguments (git push origin --force)
@@ -28,7 +40,7 @@ function renderCodex(policy) {
     "# Codex rules match command prefixes only: a flag placed after other arguments is not seen.",
     "",
   ];
-  for (const rule of policy.shell) {
+  for (const rule of expressible(policy.shell)) {
     const patterns = rule.anyOf ? rule.anyOf.map((flag) => [...rule.command, flag]) : [rule.command];
     for (const pattern of patterns) {
       lines.push(
@@ -48,7 +60,7 @@ function renderCodex(policy) {
  * OpenCode applies the last matching rule, so the exception goes after the denies. Secret names are
  * patterns over the whole path (`*.env`), and a directory matches any path through it.
  *
- * @param {{basenames: string[], except: string[], directories: string[]}} secrets
+ * @param {{basenames: string[], paths: string[], except: string[], directories: string[]}} secrets
  * @returns {Record<string, "allow" | "deny">}
  */
 function openCodeSecretRules(secrets) {
@@ -56,6 +68,7 @@ function openCodeSecretRules(secrets) {
   const rules = {};
   const anywhere = (name) => (name.startsWith("*") ? name : `*${name}`);
   for (const name of secrets.basenames) rules[anywhere(name)] = "deny";
+  for (const suffix of secrets.paths) rules[`*/${suffix}`] = "deny";
   for (const directory of secrets.directories) rules[`*/${directory}/*`] = "deny";
   for (const name of secrets.except) rules[anywhere(name)] = "allow";
   return rules;
@@ -71,7 +84,7 @@ function openCodeSecretRules(secrets) {
 function openCodeShellRules(shell) {
   /** @type {Record<string, string>} */
   const rules = {};
-  for (const rule of shell) {
+  for (const rule of expressible(shell)) {
     const command = rule.command.join(" ");
     const shapes = rule.anyOf
       ? rule.anyOf.flatMap((flag) => [`${command} ${flag}`, `${command} ${flag} *`, `${command} * ${flag}`, `${command} * ${flag} *`])

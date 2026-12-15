@@ -158,6 +158,9 @@ test("the Guard block claims only what the guard code protects", () => {
   for (const name of [...policy.secrets.basenames, ...policy.secrets.except]) {
     assert.ok(guard.includes(`\`${name}\``), name);
   }
+  for (const suffix of policy.secrets.paths) {
+    assert.ok(guard.includes(`\`${suffix}\``), suffix);
+  }
   for (const directory of policy.secrets.directories) {
     assert.ok(guard.includes(`\`${directory}/\``), directory);
   }
