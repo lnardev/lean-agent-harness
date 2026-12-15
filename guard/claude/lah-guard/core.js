@@ -428,7 +428,7 @@ function isProse(command, parsed) {
  * @property {string} reason
  *
  * @typedef {Object} Policy
- * @property {{basenames: string[], except: string[], directories: string[], readers: string[]}} secrets
+ * @property {{basenames: string[], paths?: string[], except: string[], directories: string[], readers: string[]}} secrets
  * @property {ShellRule[]} shell
  * @property {{clients: string[], decision: "ask" | "deny", reason: string}} sql
  */
@@ -507,6 +507,7 @@ function createMatcher(policy) {
   const secretBasenames = policy.secrets.basenames.map(globToRegExp);
   const allowedBasenames = policy.secrets.except.map(globToRegExp);
   const secretDirectories = policy.secrets.directories.map((name) => name.toLowerCase());
+  const secretSuffixes = (policy.secrets.paths ?? []).map((suffix) => `/${suffix.toLowerCase()}`);
   const sqlClient = new RegExp(String.raw`\b(?:${policy.sql.clients.join("|")})\b`, "i");
 
   /** @type {ShellRule} */
@@ -517,13 +518,14 @@ function createMatcher(policy) {
     const base = path.basename(filePath);
     if (allowedBasenames.some((pattern) => pattern.test(base))) return false;
     if (secretBasenames.some((pattern) => pattern.test(base))) return true;
+    if (secretSuffixes.some((suffix) => `/${filePath.toLowerCase()}`.endsWith(suffix))) return true;
     return filePath.split("/").some((part) => secretDirectories.includes(part.toLowerCase()));
   }
 
   /** @param {string} filePath @returns {boolean} */
   function isSecretPath(filePath) {
     const names = expandBraces(filePath);
-    return names === null || names.some(isSecretName);
+    return names === null || names.some((name) => isSecretName(name) || isSecretName(path.posix.normalize(name)));
   }
 
   /** @param {string[]} words @returns {boolean} */

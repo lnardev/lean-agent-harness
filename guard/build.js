@@ -60,7 +60,7 @@ function renderCodex(policy) {
  * OpenCode applies the last matching rule, so the exception goes after the denies. Secret names are
  * patterns over the whole path (`*.env`), and a directory matches any path through it.
  *
- * @param {{basenames: string[], except: string[], directories: string[]}} secrets
+ * @param {{basenames: string[], paths: string[], except: string[], directories: string[]}} secrets
  * @returns {Record<string, "allow" | "deny">}
  */
 function openCodeSecretRules(secrets) {
@@ -68,6 +68,7 @@ function openCodeSecretRules(secrets) {
   const rules = {};
   const anywhere = (name) => (name.startsWith("*") ? name : `*${name}`);
   for (const name of secrets.basenames) rules[anywhere(name)] = "deny";
+  for (const suffix of secrets.paths) rules[`*/${suffix}`] = "deny";
   for (const directory of secrets.directories) rules[`*/${directory}/*`] = "deny";
   for (const name of secrets.except) rules[anywhere(name)] = "allow";
   return rules;

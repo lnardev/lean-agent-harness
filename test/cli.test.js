@@ -1416,6 +1416,40 @@ test("very large commands are checked quickly", () => {
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
 });
 
+test("the guard treats .netrc, PKCS#12 bundles, AWS credentials and the GitHub CLI hosts file as secrets", () => {
+  const matcher = loadMatcher();
+  const secrets = [
+    ".netrc",
+    "/home/u/.netrc",
+    "cert.p12",
+    "a/b/KEY.PFX",
+    "~/.aws/credentials",
+    ".aws/credentials",
+    "/home/u/.AWS/Credentials",
+    "~/.aws/{config,credentials}",
+    "~/.config/gh/hosts.yml",
+    "~/.aws//credentials",
+    "~/.aws/./credentials",
+    "~/.aws/x/../credentials",
+    "~/.config/gh//hosts.yml",
+    "~/.netrc.bak",
+    ".netrc.old",
+  ];
+  assert.deepStrictEqual(secrets.filter((name) => !matcher.isSecretPath(name)), []);
+  const plain = [".aws/config", "src/credentials.ts", "credentials", "hosts.yml", "gh/hosts.yml", "src/.aws/credentials.ts", "my.netrc.md", ".env.example"];
+  assert.deepStrictEqual(plain.filter((name) => matcher.isSecretPath(name)), []);
+  const readers = ["cat ~/.aws/credentials", "grep token ~/.config/gh/hosts.yml", "cat .netrc", "cat ~/.aws/{config,credentials}", "head cert.p12", "cat ~/.aws//credentials", "cat ~/.aws/x/../credentials", "cat ~/.netrc.bak"];
+  assert.deepStrictEqual(readers.filter((command) => !matcher.readsSecret(command)), []);
+});
+
+test("a policy without secret paths still loads and keeps denying the secret names", () => {
+  const policy = JSON.parse(JSON.stringify(require("../guard/policy.json")));
+  delete policy.secrets.paths;
+  const matcher = require("../guard/core.js").createMatcher(policy);
+  assert.strictEqual(matcher.isSecretPath(".env"), true);
+  assert.strictEqual(matcher.isSecretPath("~/.aws/credentials"), false);
+});
+
 test("the guard denies a secret read behind a wrapper, a substitution or a shell", () => {
   const readers = ["sudo cat .env", 'echo "$(cat .env)"', 'bash -c "cat .env"', "if true; then cat .env; fi"];
   assert.deepStrictEqual(readers.filter((command) => !loadMatcher().readsSecret(command)), []);
@@ -1759,6 +1793,9 @@ test("the OpenCode permissions are rendered from the policy: secrets denied with
   for (const tool of ["read", "edit"]) {
     const rules = permission[tool];
     for (const pattern of ["*.env", "*.env.*", "*.pem", "*.key", "*id_rsa", "*/.ssh/*"]) {
+      assert.strictEqual(rules[pattern], "deny", `${tool} ${pattern}`);
+    }
+    for (const pattern of ["*.netrc", "*.p12", "*.pfx", "*/.aws/credentials", "*/.config/gh/hosts.yml"]) {
       assert.strictEqual(rules[pattern], "deny", `${tool} ${pattern}`);
     }
     assert.strictEqual(rules["*.env.example"], "allow");

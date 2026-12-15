@@ -259,6 +259,7 @@ test("preflight flags every secret name of the guard policy and the other SSH ke
   const policy = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "guard", "policy.json"), "utf8")).secrets;
   const names = [
     ...policy.basenames.map((/** @type {string} */ pattern) => pattern.replace("*", "x")),
+    ...policy.paths,
     ...policy.directories.map((/** @type {string} */ directory) => `${directory}/known`),
     ...["id_dsa", "id_ecdsa", "id_ed25519_work", "id_ed25519_sk", "id_rsa.bak", "id_rsa.old", "id_rsa_github.com", "deploy/.ENV", "certs/Key.PEM", "home/.SSH/config", ".envrc", "cl\u00e9s \u00f1/to do.key"],
   ];
@@ -271,7 +272,7 @@ test("preflight flags every secret name of the guard policy and the other SSH ke
 
 test("preflight accepts the example environment file, public keys and ordinary names", { skip: SKIP }, () => {
   const repo = featureBranch();
-  for (const name of [...[".env.example", "app/.ENV.EXAMPLE", "id_rsa.pub", "id_ed25519_work.pub"], ...["environment.md", "keys.js", "pem/readme", "src/id_rsa_test.go", "id_ecdsa.py", "lib/id_ed25519.rs"]]) {
+  for (const name of [...[".env.example", "app/.ENV.EXAMPLE", "id_rsa.pub", "id_ed25519_work.pub"], ...["environment.md", "keys.js", "pem/readme", "src/id_rsa_test.go", "id_ecdsa.py", "lib/id_ed25519.rs", ".aws/config", "src/credentials.ts", "gh/hosts.yml", "my.netrc.md"]]) {
     repo.commit(name);
   }
   const result = report(repo);

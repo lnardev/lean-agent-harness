@@ -1,6 +1,7 @@
 {
   "secrets": {
-    "basenames": [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"],
+    "basenames": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519", ".netrc", ".netrc.*"],
+    "paths": [".aws/credentials", ".config/gh/hosts.yml"],
     "except": [".env.example"],
     "directories": [".ssh"],
     "readers": ["cat", "less", "more", "head", "tail", "grep", "rg", "sed", "awk", "cp", "mv", "scp", "base64", "xxd", "strings", "bat", "nl", "tac", "od", "hexdump", "source", "."]

@@ -18,10 +18,12 @@ const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const STATE_DIRS = [".tasks/", ".memory/"];
 const LOCAL_BASES = ["main", "master"];
 /** File names that, on their own, say a file holds a secret; compared in lower case. */
-const SECRET_NAME = /^(\.env.*|.*\.(pem|key)|id_(rsa|dsa|ecdsa|ed25519).*)$/s;
+const SECRET_NAME = /^(\.env.*|\.netrc(\..*)?|.*\.(pem|key|p12|pfx)|id_(rsa|dsa|ecdsa|ed25519).*)$/s;
 /** The names among those that hold none: the example environment file, public SSH keys and source files such as `id_rsa_test.go`. */
 const HARMLESS_NAME = /^(\.env\.example|id_.*\.(pub|c|cjs|cpp|cs|go|h|java|js|jsx|kt|mjs|php|py|rb|rs|swift|ts|tsx))$/s;
 const SECRET_DIRECTORY = ".ssh";
+/** Paths that name a credentials file by their last folders, compared in lower case: `~/.aws/credentials`. */
+const SECRET_SUFFIXES = [".aws/credentials", ".config/gh/hosts.yml"];
 /** Untracked files listed in the report; the rest are only counted, so a missing .gitignore cannot flood the agent. */
 const MAX_UNTRACKED = 50;
 /** Commits ahead whose diff is hashed one by one; a longer branch is told apart by its `branchHash`. */
@@ -205,6 +207,7 @@ function readTemplates(report) {
 function isSecretPath(file) {
   const directories = file.toLowerCase().split("/");
   const name = directories.pop() ?? "";
+  if (SECRET_SUFFIXES.some((suffix) => `/${file.toLowerCase()}`.endsWith(`/${suffix}`))) return true;
   return directories.includes(SECRET_DIRECTORY) || (SECRET_NAME.test(name) && !HARMLESS_NAME.test(name));
 }
 
