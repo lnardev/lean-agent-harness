@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-15
+
 ### Security
 
 - Guard: asks before more ways of destroying data: `dropdb`, `git push --force-with-lease`, `git branch -D` and `git stash drop` or `clear`, plus the listed spellings of `find -delete` and `git clean -f`.
@@ -14,6 +16,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 - Guard (Claude Code and Pi): sees commands behind wrappers, substitutions, `bash -c`, `eval` and `git -C`.
 
 Reinstall with `--global --guard` to get them. Rolling back: reinstall the previous version; the OpenCode rules already merged into `opencode.json` stay, so remove them by hand or restore the `.bak`.
+
+### Changed
+
+- `commit` stops on conflict markers and whitespace errors in the staged diff (`git diff --cached --check`); `testing` keeps a delivered test off fixed commits of the repository history and `TMPDIR` out of the repository; `review-audit` blocks only on defects the diff introduces or worsens and lists earlier ones once as follow-ups. Reinstall with `--global` to get them.
 
 ## [3.7.2] - 2026-12-11
 
