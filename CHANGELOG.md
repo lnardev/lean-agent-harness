@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Security
+
+- `memory`: a store that git tracks is now refused instead of warned about. A cloned repository could commit `.memory/memory.db`, `-journal` or `-wal` and make the agent recall entries it wrote, or have SQLite replay a file it supplied. Every command (`save`, `search`, `context`, `forget`, `rebuild`) stops when git tracks any of them, in any letter case, or when a repository sits above the store and git cannot say; the message names `git rm --cached`. A store outside git, or in an untracked `.memory`, opens as before. If you committed `.memory/`, remove it from the index (`git rm --cached -r .memory`); your entries are not touched. The `SessionStart` hook prints nothing and exits non-zero for a refused store.
+
 ## [3.8.0] - 2026-12-15
 
 ### Security
