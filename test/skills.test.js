@@ -47,6 +47,32 @@ test("commit deletes the task file only after the last commit of the plan", () =
   assert.match(skill("commit"), /after the last commit of the plan, delete `\.tasks\/current\.md`/i);
 });
 
+test("commit stops on conflict markers and whitespace errors in the staged diff, right after staging", () => {
+  const text = body("commit");
+  const check = text.indexOf("git diff --cached --check");
+  assert.ok(check > text.indexOf("**Stage**") && check < text.indexOf("**Message:**"), "the check sits between staging and the message");
+  assert.match(text, /conflict markers/);
+});
+
+test("testing keeps a delivered test off fixed commits and TMPDIR out of the repository, except in a throwaway repository", () => {
+  const text = body("testing");
+  assert.match(text, /never reads a fixed commit/);
+  assert.match(text, /`TMPDIR` outside the repository/);
+  assert.match(text, /throwaway repository it creates may use git/);
+});
+
+test("review-audit blocks only on what the diff introduces or worsens and lists earlier defects once as follow-ups", () => {
+  const text = body("review-audit");
+  assert.match(text, /Blocker\/Critical the diff introduces or worsens/);
+  assert.match(text, /latent bug it makes reachable counts/);
+  assert.match(text, /pre-existing Blocker included, .*follow-ups and never block/);
+});
+
+test("the workflow skills stay within 3000 bytes", () => {
+  const over = ["commit", "testing", "review-audit"].filter((name) => Buffer.byteLength(skill(name)) > 3000);
+  assert.deepStrictEqual(over, []);
+});
+
 test("memory explains the WARNING line that context prints for a git-tracked store", () => {
   const text = skill("memory");
   assert.match(text, /WARNING: memory\.db is tracked by git/);
