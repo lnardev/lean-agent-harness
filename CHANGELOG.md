@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Security
+
+- Guard: asks before more ways of destroying data: `dropdb`, `git push --force-with-lease`, `git branch -D` and `git stash drop` or `clear`, plus the listed spellings of `find -delete` and `git clean -f`.
+- Guard (Claude Code and Pi): also asks for `rm` flag clusters such as `-rvf`, destructive commands run by `find -exec`, `git push +branch`, `git checkout .` and `git restore .`.
+- Guard (Claude Code and Pi): asks when a command names `psql`, `mysql`, `mariadb` or `sqlite3` and holds `DELETE`, `DROP` or `TRUNCATE`, except a plain `DELETE ... WHERE column = value`. A comparison other than `=` (`id > 0`) asks, and so does a verb or client name split by quotes.
+- Guard: also asks for `git push` with `--delete`, `--mirror`, `:branch` or `src:+dst`, `git branch --delete --force` in any spelling, `git checkout` and `git switch` with `-f`, `git checkout` or `git restore` of the working directory or one above it in any spelling (`./`, `./.`, `src/..`, `..`) or by any pathspec starting with `:` (`:/.`, `:(top)`, `:!x`, which git reads as everything except x). A flag after `--` is a path, so `git restore -- --staged .` asks.
+- Guard (Claude Code and Pi): sees commands behind wrappers, substitutions, `bash -c`, `eval` and `git -C`.
+
+Reinstall with `--global --guard` to get them. Rolling back: reinstall the previous version; the OpenCode rules already merged into `opencode.json` stay, so remove them by hand or restore the `.bak`.
+
 ## [3.7.2] - 2026-12-11
 
 ### Security

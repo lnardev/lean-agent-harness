@@ -1389,6 +1389,13 @@ test("a long shell option is checked in linear time", () => {
   assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
 });
 
+test("a path of a hundred thousand parent directories is judged quickly and asks", () => {
+  const started = Date.now();
+  const rule = loadMatcher().ruleHit(`git checkout ${"../".repeat(100_000)}`);
+  assert.strictEqual(rule?.decision, "ask");
+  assert.ok(Date.now() - started < 300, `took ${Date.now() - started} ms`);
+});
+
 test("a command the guard cannot parse is checked at least as strictly as a plain split", () => {
   assert.deepStrictEqual(unasked(['echo "a; rm -rf x', "echo 'a\nrm -rf x"]), []);
 });
@@ -1412,6 +1419,228 @@ test("very large commands are checked quickly", () => {
 test("the guard denies a secret read behind a wrapper, a substitution or a shell", () => {
   const readers = ["sudo cat .env", 'echo "$(cat .env)"', 'bash -c "cat .env"', "if true; then cat .env; fi"];
   assert.deepStrictEqual(readers.filter((command) => !loadMatcher().readsSecret(command)), []);
+});
+
+test("the guard asks before the other ways of destroying files and history", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "rm -rvf x",
+      "git push origin +main",
+      "git push --force-with-lease",
+      "git push --force-with-lease=main origin",
+      "git push -fu origin main",
+      "git clean -fd",
+      "git branch -D x",
+      "git checkout -- .",
+      "git checkout .",
+      "git restore .",
+      "git restore --staged --worktree .",
+      "git stash drop",
+      "git stash clear",
+      "find . -delete",
+      "find . -name node_modules -exec rm -rf {} +",
+      "find . -exec sh -c 'git reset --hard' \;",
+    ]),
+    [],
+  );
+});
+
+test("the safe forms of those commands ask nothing", () => {
+  assert.deepStrictEqual(
+    asked([
+      "rm -f x",
+      "rm -- -r",
+      "git clean -n",
+      "git branch -d x",
+      "git checkout -- a.js",
+      "git restore --staged a.js",
+      "git restore --staged .",
+      "git stash pop",
+      "find . -name x",
+      "find . -exec grep -r y {} \;",
+    ]),
+    [],
+  );
+});
+
+test("the guard asks before SQL that drops, truncates or deletes without a WHERE", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "dropdb app",
+      'psql -c "DROP TABLE users"',
+      'psql --command="drop schema public cascade"',
+      'mysql -e "TRUNCATE users"',
+      'mysql -e"TRUNCATE TABLE users"',
+      'sqlite3 a.db "DELETE FROM users"',
+      'psql -c "BEGIN; DELETE FROM users; COMMIT"',
+      'psql -c "DELETE FROM users WHERE 1=1"',
+      'psql -c "WITH x AS (SELECT 1) DELETE FROM users"',
+      'sudo -u postgres psql -c "DROP DATABASE app"',
+      "bash -c \"psql -c 'DROP TABLE users'\"",
+      'echo "DROP TABLE x" | psql',
+      "psql <<EOF\nDROP TABLE x;\nEOF",
+      "cat <<EOF | mariadb\nDELETE FROM users;\nEOF",
+      'psql <<< "DROP TABLE x"',
+    ]),
+    [],
+  );
+});
+
+test("a delete without a plain WHERE asks however the SQL or the client is written", () => {
+  assert.deepStrictEqual(
+    unasked([
+      'mysql -e "DELETE /* all */ FROM users" app',
+      "psql <<EOF\nDELETE -- purge\nFROM users;\nEOF",
+      'mysql app -e "DELETE QUICK FROM users"',
+      'mysql app -e "DELETE u FROM users u"',
+      'mysql app -e "DELETE FROM users # where clause later"',
+      "mysql -e \"insert into t values('it\\'s'); delete from x\"",
+      'docker exec -i pg psql -U postgres -c "DELETE FROM users"',
+      'echo "DELETE FROM users" | docker exec -i pg psql',
+      "ssh prod 'psql -c \"DELETE FROM users\"'",
+      'time psql -c "DELETE FROM users"',
+      "psql -Atc'delete from x'",
+      'psql -c "WITH gone AS (DELETE FROM users RETURNING *) SELECT count(*) FROM gone WHERE id > 0"',
+      'psql -c "DELETE FROM users WHERE (1=1)"',
+      'psql -c "DELETE FROM users WHERE id=1 OR 1=1"',
+      'psql -c "DELETE FROM users WHERE id=id"',
+      'psql -c "DELETE FROM a WHERE id=1; DELETE FROM b"',
+      'SQL="DELETE FROM users"; psql -c "$SQL"',
+    ]),
+    [],
+  );
+});
+
+test("a delete asks unless every condition is an equality, and quotes cannot hide the verb or the client", () => {
+  assert.deepStrictEqual(
+    unasked([
+      'psql -c "DELETE FROM t WHERE id>0"',
+      'psql -c "DELETE FROM t WHERE id>=0"',
+      'mysql -e "DELETE FROM t WHERE id<>0"',
+      'psql -c "DELETE FROM t WHERE id!=0"',
+      "psql -c \"DELETE FROM t WHERE name<>'zzz'\"",
+      "psql -c \"DELETE FROM public.users WHERE name='a' AND age > 3;\"",
+      'psql -c "DEL""ETE FROM users"',
+      'psql -c "DR""OP TABLE x"',
+      '"p"sql -c "DROP TABLE x"',
+    ]),
+    [],
+  );
+  assert.deepStrictEqual(asked(['psql -c "DELETE FROM users WHERE id=1" app', 'psql -c "DELETE FROM users WHERE id=1 AND name=\'a\'"']), []);
+});
+
+test("the guard asks before the other git forms that rewrite a remote, force-delete a branch or discard work", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "git push origin :main",
+      "git push --delete origin main",
+      "git push -d origin x",
+      "git push --mirror",
+      "git push origin HEAD:+main",
+      "git branch --delete --force x",
+      "git branch -fd x",
+      "git branch -d -f x",
+      "git checkout -f",
+      "git checkout --force x",
+      "git checkout -- ./",
+      "git restore ./",
+      "git checkout ././",
+      "git checkout ./.",
+      "git restore ./.",
+      "git restore -s HEAD ./.",
+      "git checkout ..",
+      "git restore ../",
+      "git restore ../..",
+      "git checkout src/..",
+      "git checkout :/.",
+      "git restore :/.",
+      "git restore :/./",
+      'git checkout ":(top)."',
+      'git restore ":(top)"',
+      "git restore :",
+      "git restore ':!x'",
+      "git restore ':^x'",
+      'git restore ":(exclude)x"',
+      "git checkout -- ':!x'",
+      "git restore ':/*'",
+      "git restore ':(top)*'",
+      "git restore :/src/a.js",
+      "git restore -- --staged .",
+      "git switch -f x",
+      "git switch --discard-changes x",
+    ]),
+    [],
+  );
+  assert.deepStrictEqual(
+    asked([
+      "git push origin main",
+      "git push origin main:main",
+      "git push origin 'a+b'",
+      "git push --set-upstream origin x",
+      "git branch --delete x",
+      "git branch -f x",
+      "git restore ../src/a.js",
+      "git checkout ./a.js",
+      "git restore src/",
+      "git restore .gitignore",
+      "git checkout ..foo",
+      "git checkout main",
+      "git switch main",
+    ]),
+    [],
+  );
+});
+
+test("a drop or truncate asks behind comments, meta-commands and attached flags", () => {
+  assert.deepStrictEqual(
+    unasked([
+      "psql <<'EOF'\n-- remove old table\nDROP TABLE old;\nEOF",
+      "psql -c '/* cleanup */ DROP TABLE x'",
+      "sqlite3 app.db <<EOF\n.bail on\nDROP TABLE users;\nEOF",
+      "printf 'BEGIN;\\nDROP TABLE users;\\n' | psql",
+      'mysql -BNe"DROP TABLE users" app',
+      'psql -c "DROP OWNED BY bob"',
+    ]),
+    [],
+  );
+});
+
+test("a plain delete with a WHERE, other SQL and plain text ask nothing", () => {
+  assert.deepStrictEqual(
+    asked([
+      'psql -c "DELETE FROM users WHERE id=1"',
+      "psql -c \"DELETE FROM public.users WHERE name='a' AND age = 3;\"",
+      "sqlite3 a.db <<EOF\nDELETE FROM users WHERE id = 7;\nEOF",
+      'psql -c "SELECT 1"',
+      "psql -f seed.sql",
+      'grep -r "DROP TABLE" .',
+      'echo "DROP TABLE x"',
+      'git commit -m "psql: DROP TABLE is asked"',
+      "kubectl delete pod web",
+    ]),
+    [],
+  );
+});
+
+test("destructive SQL is looked for in linear time", () => {
+  const started = Date.now();
+  const matcher = loadMatcher();
+  for (const unit of ["DELETE FROM a WHERE a=1 AND ", "DELETE FROM a WHERE a='", "DELETE "]) matcher.ruleHit(`psql -c "${unit.repeat(20_000)}"`);
+  matcher.ruleHit(`psql -c "DELETE FROM a WHERE a=1${" ".repeat(200_000)}x"`);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+});
+
+test("Codex and OpenCode are never given a broader rule than the policy states", () => {
+  const { renderCodex, renderOpenCode } = require("../guard/build.js");
+  const policy = require("../guard/policy.json");
+  const bash = Object.keys(renderOpenCode(policy).permission.bash);
+  for (const command of ["git push", "git clean", "git branch", "git checkout", "git restore", "git stash", "find", "psql", "mysql", "sqlite3"]) {
+    assert.ok(!bash.includes(command) && !bash.includes(`${command} *`), `OpenCode: bare ${command}`);
+    const pattern = command.split(" ").map((token) => JSON.stringify(token)).join(", ");
+    assert.ok(!renderCodex(policy).includes(`pattern = [${pattern}],`), `Codex: bare ${command}`);
+  }
+  assert.ok(!bash.some((shape) => shape.startsWith("git restore")), "git restore needs an exception these patterns cannot express");
+  for (const shape of ["git stash drop", "dropdb *", "find * -delete", "git push * --force-with-lease"]) assert.ok(bash.includes(shape), shape);
 });
 
 /** @param {string[]} args @param {string} home */

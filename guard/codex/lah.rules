@@ -50,6 +50,12 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["find", "-delete"],
+    decision = "prompt",
+    justification = "find -delete removes files and requires explicit human confirmation.",
+)
+
+prefix_rule(
     pattern = ["git", "reset", "--hard"],
     decision = "prompt",
     justification = "git reset --hard discards uncommitted work and requires explicit human confirmation.",
@@ -65,6 +71,114 @@ prefix_rule(
     pattern = ["git", "push", "-f"],
     decision = "prompt",
     justification = "Force push rewrites remote history and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", "--force-with-lease"],
+    decision = "prompt",
+    justification = "Force push rewrites remote history and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", "--delete"],
+    decision = "prompt",
+    justification = "Force push rewrites remote history and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", "--mirror"],
+    decision = "prompt",
+    justification = "Force push rewrites remote history and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-f"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-fd"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-fdx"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-df"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-xdf"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "--force"],
+    decision = "prompt",
+    justification = "git clean deletes untracked files and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "branch", "-D"],
+    decision = "prompt",
+    justification = "Force-deleting a branch can lose commits and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "checkout", "."],
+    decision = "prompt",
+    justification = "This discards uncommitted work and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "checkout", ":/"],
+    decision = "prompt",
+    justification = "This discards uncommitted work and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "checkout", "--force"],
+    decision = "prompt",
+    justification = "This discards uncommitted work and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "switch", "--force"],
+    decision = "prompt",
+    justification = "This discards uncommitted work and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "switch", "--discard-changes"],
+    decision = "prompt",
+    justification = "This discards uncommitted work and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "stash", "drop"],
+    decision = "prompt",
+    justification = "Dropping a stash loses its changes and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["git", "stash", "clear"],
+    decision = "prompt",
+    justification = "Clearing the stash loses its changes and requires explicit human confirmation.",
+)
+
+prefix_rule(
+    pattern = ["dropdb"],
+    decision = "prompt",
+    justification = "Dropping a database requires explicit human confirmation.",
 )
 
 prefix_rule(

@@ -118,6 +118,7 @@ const WRAPPERS = new Map([
   ["timeout", ["-s", "--signal", "-k", "--kill-after"]],
   ["xargs", ["-n", "-I", "-P", "--max-args", "--replace", "--max-procs"]],
 ]);
+const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
 /**
  * Commands that cannot execute their arguments, written without a path. A missing entry costs a
@@ -131,8 +132,8 @@ const TOO_DEEP = { command: [], decision: "ask", reason: "Command nested too dee
 
 /**
  * @typedef {Object} Segment
- * @property {string[]} words quotes removed, redirections kept as words
- * @property {{body: string, expands: boolean}[]} heredocs
+ * @property {string[]} words quotes removed; redirection characters stay in their word
+ * @property {string[]} heredocs the body of each heredoc the command declares
  *
  * @typedef {Object} Parsed
  * @property {Segment[]} segments every simple command, those inside substitutions included
@@ -215,7 +216,7 @@ function scanList(text, start, closer, out, depth) {
       }
       if (!closed) out.balanced = false;
       const body = lines.join("\n");
-      heredoc.owner.heredocs.push({ body, expands: heredoc.expands });
+      heredoc.owner.heredocs.push(body);
       if (heredoc.expands) scanExpansions(body, out, depth);
     }
     pending = [];
@@ -296,15 +297,51 @@ function withoutGitOptions(words) {
   return [words[0], ...words.slice(at)];
 }
 
+/** @param {string[]} words a `find` command @returns {string[][]} the commands its `-exec` actions run */
+function execCommands(words) {
+  const commands = [];
+  for (let at = 1; at < words.length; at++) {
+    if (!FIND_EXEC.has(words[at])) continue;
+    let end = at + 1;
+    while (end < words.length && words[end] !== ";" && words[end] !== "+") end++;
+    commands.push(words.slice(at + 1, end));
+    at = end;
+  }
+  return commands;
+}
+
+/** @param {string[]} words @param {string[]} heredocs @returns {string[]} the scripts a shell or `eval` is handed */
+function scriptsOf(words, heredocs) {
+  const name = executableOf(words[0]);
+  if (name === "eval") return [words.slice(1).join(" ")];
+  if (!SHELLS.has(name)) return [];
+  const flag = words.findIndex((arg) => /^-[a-z]+$/.test(arg) && arg.includes("c"));
+  const inline = flag > 0 && words[flag + 1] !== undefined ? [words[flag + 1]] : [];
+  return [...inline, ...heredocs];
+}
+
 /**
- * The commands a simple command runs: itself, what each wrapper runs, and the script a shell or
- * `eval` is handed.
- * @param {Segment} segment @param {number} depth
- * @returns {{commands: string[][], tooDeep: boolean}}
+ * @typedef {Object} Run
+ * @property {string[][]} commands every command that would run, wrappers and nested scripts opened
+ * @property {boolean} tooDeep
+ */
+
+/** @param {Run} into @param {Run} from */
+function merge(into, from) {
+  for (const words of from.commands) into.commands.push(words);
+  into.tooDeep ||= from.tooDeep;
+}
+
+/**
+ * The commands a simple command runs: itself, what each wrapper or `find -exec` runs, and the script
+ * a shell or `eval` is handed.
+ * @param {Segment} segment @param {number} depth @returns {Run}
  */
 function commandsRun(segment, depth) {
-  const { words } = segment;
-  const commands = [];
+  const { words, heredocs } = segment;
+  /** @type {Run} */
+  const run = { commands: [], tooDeep: depth > MAX_DEPTH };
+  if (run.tooDeep) return run;
   let at = 0;
   let wrappers = 0;
   while (at < words.length) {
@@ -315,8 +352,8 @@ function commandsRun(segment, depth) {
     const name = executableOf(words[at]);
     const valueOptions = WRAPPERS.get(name);
     if (!valueOptions) break;
-    if (++wrappers > MAX_WRAPPERS) return { commands, tooDeep: true };
-    commands.push(words.slice(at));
+    if (++wrappers > MAX_WRAPPERS) return { ...run, tooDeep: true };
+    run.commands.push(words.slice(at));
     at++;
     while (at < words.length && words[at].startsWith("-")) {
       const option = words[at++];
@@ -326,38 +363,46 @@ function commandsRun(segment, depth) {
     if (name === "timeout") at++;
   }
   const rest = words.slice(at);
-  if (rest.length === 0) return { commands, tooDeep: false };
-  commands.push(withoutGitOptions(rest));
+  if (rest.length === 0) return run;
+  run.commands.push(withoutGitOptions(rest));
 
-  const name = executableOf(rest[0]);
-  const scripts = [];
-  if (name === "eval") scripts.push(rest.slice(1).join(" "));
-  if (SHELLS.has(name)) {
-    const flag = rest.findIndex((arg) => /^-[a-z]+$/.test(arg) && arg.includes("c"));
-    if (flag > 0 && rest[flag + 1] !== undefined) scripts.push(rest[flag + 1]);
-    scripts.push(...segment.heredocs.map((heredoc) => heredoc.body));
+  if (executableOf(rest[0]) === "find") {
+    for (const inner of execCommands(rest)) merge(run, commandsRun({ words: inner, heredocs: [] }, depth + 1));
   }
-  let tooDeep = false;
-  for (const script of scripts) {
-    const inner = commandsIn(parse(script, depth + 1), depth + 1);
-    commands.push(...inner.commands);
-    tooDeep ||= inner.tooDeep;
-  }
-  return { commands, tooDeep };
+  for (const script of scriptsOf(rest, heredocs)) merge(run, commandsIn(parse(script, depth + 1), depth + 1));
+  return run;
 }
 
-/** @param {Parsed} parsed @param {number} depth @returns {{commands: string[][], tooDeep: boolean}} */
+/** @param {Parsed} parsed @param {number} depth @returns {Run} */
 function commandsIn(parsed, depth) {
-  const commands = [];
-  let { tooDeep } = parsed;
-  if (depth > MAX_DEPTH) return { commands, tooDeep: true };
-  for (const segment of parsed.segments) {
-    const run = commandsRun(segment, depth);
-    for (const words of run.commands) commands.push(words);
-    tooDeep ||= run.tooDeep;
-  }
-  return { commands, tooDeep };
+  /** @type {Run} */
+  const run = { commands: [], tooDeep: parsed.tooDeep || depth > MAX_DEPTH };
+  if (depth > MAX_DEPTH) return run;
+  for (const segment of parsed.segments) merge(run, commandsRun(segment, depth));
+  return run;
 }
+
+const SQL_VERB = /\b(?:DELETE|DROP|TRUNCATE)\b/i;
+const SQL_CONDITION = String.raw`[A-Za-z_][\w.]*\s*=\s*(?:\d+|'[^'"\\]*')`;
+/** A delete with nothing to hide a missing WHERE: one table, literal comparisons joined by AND, then the end. */
+const PLAIN_DELETE = new RegExp(String.raw`\bDELETE\s+FROM\s+[A-Za-z_][\w.]*\s+WHERE\s+${SQL_CONDITION}(?:\s+AND\s+${SQL_CONDITION})*(?=\s*(?:[;"']|$))`, "gi");
+
+/**
+ * SQL is not parsed, because whatever a parser misreads gets through: a command that names a database
+ * client and holds a destructive verb anywhere is asked about, unless every delete is a plain one.
+ * Written escapes count as blanks, so the verb in `printf '...\nDROP ...'` is still a word.
+ * @param {string} command @param {RegExp} client @returns {boolean}
+ */
+function destroysData(command, client) {
+  return client.test(command) && SQL_VERB.test(command.replace(/\\[nrt]/g, " ").replace(PLAIN_DELETE, " "));
+}
+
+/**
+ * The words of a command as the shell hands them over, each in quotes: `DEL""ETE` is `DELETE` here, and a
+ * plain delete still ends at a quote.
+ * @param {string[]} words @returns {string}
+ */
+const quoted = (words) => words.map((word) => `"${word}"`).join(" ");
 
 /**
  * True when the command is plain words and quotes, and every part of it only reads, prints or
@@ -372,14 +417,87 @@ function isProse(command, parsed) {
 /**
  * @typedef {Object} ShellRule
  * @property {string[]} command
- * @property {string[]} [anyOf]
+ * @property {string[]} [anyOf] the rule needs one of these arguments; keep the literal spellings here too, as `guard/build.js` renders only these for Codex and OpenCode
+ * @property {string[]} [shortFlags] letters that also satisfy it inside a flag cluster (`-rvf`)
+ * @property {string[]} [argPattern] regular expressions that an argument may also match to satisfy it (`^\\+`)
+ * @property {string[][]} [allOf] groups of flags: the rule needs one flag of every group (`-d` or `--delete`, and `-f` or `--force`)
+ * @property {boolean} [wholeTree] an operand that names the working directory or one above it also satisfies it (`./.`, `..`)
+ * @property {string[]} [unless] arguments that lift the rule
+ * @property {string[]} [unlessOverriddenBy] arguments that keep it despite `unless`
  * @property {"ask" | "deny"} decision
  * @property {string} reason
  *
  * @typedef {Object} Policy
  * @property {{basenames: string[], except: string[], directories: string[], readers: string[]}} secrets
  * @property {ShellRule[]} shell
+ * @property {{clients: string[], decision: "ask" | "deny", reason: string}} sql
  */
+
+/**
+ * Whether a flag is among the arguments: a long flag by its whole name, a short one as a letter of
+ * any flag cluster (`-rvf`).
+ * @param {string[]} flags @param {string} flag @returns {boolean}
+ */
+function hasFlag(flags, flag) {
+  return flag.startsWith("--") ? flags.includes(flag) : flags.some((arg) => /^-[A-Za-z]+$/.test(arg) && arg.includes(flag));
+}
+
+/** Longest operand judged by its spelling; a longer one is too costly to normalize and asks. */
+const MAX_PATH_LENGTH = 4096;
+/** A path that normalizes to the working directory or to parents of it only. */
+const WHOLE_TREE = /^(?:\.|\.\.(?:\/\.\.)*)$/;
+
+/**
+ * Whether an operand may name the working directory or one above it: a path spelled `.`, `./.`,
+ * `src/..` or `../..`, any pathspec (`:/.`, `:(top)`, `:!x`, which git reads as everything except
+ * x), or a path too long to judge cheaply.
+ * @param {string} operand @returns {boolean}
+ */
+function reachesWholeTree(operand) {
+  if (operand.length > MAX_PATH_LENGTH || operand.startsWith(":")) return true;
+  return operand !== "" && WHOLE_TREE.test(path.posix.normalize(operand).replace(/\/+$/, ""));
+}
+
+/**
+ * Whether a rule carries a field only the matcher reads: without `anyOf`, the Codex and OpenCode
+ * patterns cannot state it.
+ * @param {ShellRule} rule @returns {boolean}
+ */
+function hasMatcherFields(rule) {
+  return Boolean(rule.shortFlags || rule.argPattern || rule.allOf || rule.wholeTree);
+}
+
+/** @param {ShellRule} rule @param {string[]} flags @returns {boolean} */
+function isLifted(rule, flags) {
+  return Boolean(rule.unless && flags.some((arg) => rule.unless.includes(arg)) && !flags.some((arg) => rule.unlessOverriddenBy?.includes(arg)));
+}
+
+/** @param {ShellRule} rule @param {string} operand @returns {boolean} */
+function operandHit(rule, operand) {
+  return (
+    Boolean(rule.anyOf?.includes(operand)) ||
+    Boolean(rule.argPattern?.some((source) => new RegExp(source).test(operand))) ||
+    Boolean(rule.wholeTree && reachesWholeTree(operand))
+  );
+}
+
+/**
+ * Whether the arguments of a command satisfy a rule. After `--` nothing is a flag, so
+ * `rm -- -r` removes a file named `-r` and `git restore -- --staged .` restores a file named `--staged`.
+ * @param {ShellRule} rule @param {string[]} args @returns {boolean}
+ */
+function argumentsHit(rule, args) {
+  const separator = args.indexOf("--");
+  const flags = separator < 0 ? args : args.slice(0, separator);
+  if (isLifted(rule, flags)) return false;
+  if (!rule.anyOf && !hasMatcherFields(rule)) return true;
+  const operands = args.filter((arg, index) => !arg.startsWith("-") || separator < 0 || index < separator);
+  return (
+    operands.some((operand) => operandHit(rule, operand)) ||
+    Boolean(rule.shortFlags?.some((letter) => hasFlag(flags, letter))) ||
+    Boolean(rule.allOf?.every((group) => group.some((flag) => hasFlag(flags, flag))))
+  );
+}
 
 /**
  * @param {Policy} policy
@@ -389,6 +507,10 @@ function createMatcher(policy) {
   const secretBasenames = policy.secrets.basenames.map(globToRegExp);
   const allowedBasenames = policy.secrets.except.map(globToRegExp);
   const secretDirectories = policy.secrets.directories.map((name) => name.toLowerCase());
+  const sqlClient = new RegExp(String.raw`\b(?:${policy.sql.clients.join("|")})\b`, "i");
+
+  /** @type {ShellRule} */
+  const SQL_RULE = { command: [], decision: policy.sql.decision, reason: policy.sql.reason };
 
   /** @param {string} filePath @returns {boolean} */
   function isSecretName(filePath) {
@@ -419,9 +541,7 @@ function createMatcher(policy) {
         const matchesCommand = rule.command.every(
           (token, index) => (index === 0 ? executableOf(words[0]) : words[index]) === token,
         );
-        if (!matchesCommand) continue;
-        const rest = words.slice(rule.command.length);
-        if (!rule.anyOf || rest.some((word) => rule.anyOf.includes(word))) return rule;
+        if (matchesCommand && argumentsHit(rule, words.slice(rule.command.length))) return rule;
       }
     }
     return undefined;
@@ -441,10 +561,12 @@ function createMatcher(policy) {
     const hit = firstRule(run.commands);
     if (hit) return hit;
     if (run.tooDeep) return TOO_DEEP;
-    return isProse(command, parsed) ? undefined : firstRule(segmentsOf(command));
+    if (isProse(command, parsed)) return undefined;
+    if (destroysData(command, sqlClient) || run.commands.some((words) => destroysData(quoted(words), sqlClient))) return SQL_RULE;
+    return firstRule(segmentsOf(command));
   }
 
   return { isSecretPath, readsSecret, ruleHit };
 }
 
-module.exports = { createMatcher };
+module.exports = { createMatcher, hasMatcherFields };
