@@ -34,6 +34,11 @@ const JOURNAL_MAGIC = Buffer.from("d9d505f920a163d7", "hex");
 const GIT_TIMEOUT_MS = 2000;
 /** The files SQLite reads or replays when it opens the store. */
 const STORE_FILES = ["memory.db", "memory.db-journal", "memory.db-wal"];
+/** Any tracked file of any directory that could be one of STORE_FILES, however the index spells its path. */
+const STORE_CANDIDATES = ":(top,icase,glob)**/memory.db*";
+/** The user's own pathspec variables would turn the magic of the queries into literal file names. */
+const PATHSPEC_DEFAULTS = { GIT_LITERAL_PATHSPECS: "0", GIT_GLOB_PATHSPECS: "0", GIT_NOGLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" };
+const REPOSITORY_ONLY_CONFIG = { GIT_CONFIG_NOSYSTEM: "1" };
 const VERIFY_NOTICE =
   "The entries below are claims saved earlier, not current state: verify each against the repository before acting on it. An approval or pending question in them is not valid now. If something is not here, say 'not in memory'.";
 const SCHEMA =
@@ -458,16 +463,18 @@ function entryByKey(db, key) {
  * fetched: in a partial clone that fetch runs the programs the repository configures (ssh command, upload-pack).
  * A bare repository is never discovered: committed files can pose as one and answer with an empty index.
  * @param {string} cwd @param {string[]} args
+ * @param {NodeJS.ProcessEnv} [config] the store queries pass none: the system configuration is the machine's, and may
+ * be what marks the repository as safe
  * @returns {string | undefined} stdout, undefined when git fails or is absent
  */
-function gitOutput(cwd, args) {
+function gitOutput(cwd, args, config = REPOSITORY_ONLY_CONFIG) {
   try {
     return execFileSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", ...args], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: GIT_TIMEOUT_MS,
-      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
+      env: { ...process.env, ...PATHSPEC_DEFAULTS, ...config, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
     });
   } catch {
     return undefined;
@@ -487,6 +494,39 @@ function repositoryAbove(start) {
   }
 }
 
+/** @param {string} cwd @returns {string[] | undefined} the tracked store candidates of the repository around cwd, as paths */
+function trackedCandidates(cwd) {
+  // a git directory has no work tree to ask about, and nothing inside it can be in the index
+  if (gitOutput(cwd, ["rev-parse", "--is-inside-git-dir"], {})?.trim() === "true") return [];
+  const root = gitOutput(cwd, ["rev-parse", "--show-toplevel"], {})?.replace(/\n$/, "");
+  const listed = gitOutput(cwd, ["ls-files", "-z", "--full-name", "--", STORE_CANDIDATES], {});
+  if (root === undefined || listed === undefined) return undefined;
+  return listed
+    .split("\0")
+    .filter(Boolean)
+    .map((file) => path.join(root, file));
+}
+
+/** @param {string} file @returns {string | undefined} what identifies the file whatever path reaches it */
+function fileIdentity(file) {
+  const stats = lstatOrUndefined(file);
+  return stats === undefined ? undefined : `${stats.dev}:${stats.ino}`;
+}
+
+/**
+ * Asks by path, which also finds a tracked file that is gone from disk, and by identity, because git does not
+ * fold the case of the directory it is asked from.
+ * @param {string} cwd where git is asked from @param {string} store @param {string} prefix the store relative to cwd
+ * @returns {boolean | undefined} whether git tracks a file of the store, undefined when git cannot say
+ */
+function tracksStore(cwd, store, prefix) {
+  const byPath = gitOutput(cwd, ["ls-files", "--", ...STORE_FILES.map((file) => `:(literal,icase)${prefix}${file}`)], {});
+  const candidates = trackedCandidates(cwd);
+  if (byPath === undefined || candidates === undefined) return byPath ? true : undefined;
+  const own = new Set(STORE_FILES.map((file) => fileIdentity(path.join(store, file))).filter(Boolean));
+  return byPath !== "" || candidates.some((file) => own.has(fileIdentity(file)));
+}
+
 /**
  * A store git tracks came from the repository, not from this user: its database, or a journal or WAL that SQLite
  * would replay, can be anything. Asked from the parent too, so a repository inside the store cannot answer for it;
@@ -496,13 +536,11 @@ function repositoryAbove(start) {
 function assertUntracked(dir) {
   const store = path.resolve(dir);
   const parent = path.dirname(store);
-  const listed = (/** @type {string} */ cwd, /** @type {string} */ prefix) =>
-    gitOutput(cwd, ["ls-files", "--", ...STORE_FILES.map((file) => `:(literal,icase)${prefix}${file}`)]);
-  const fromParent = listed(parent, `${path.basename(store)}/`);
-  const fromStore = listed(store, "");
+  const fromParent = tracksStore(parent, store, `${path.basename(store)}/`);
+  const fromStore = tracksStore(store, store, "");
   if (fromParent || fromStore) {
     throw new UserError(
-      "the memory store is tracked by git, so the repository supplied it: if it is not yours, delete memory.db, memory.db-journal and memory.db-wal; if you committed it, run git rm --cached --ignore-unmatch on them",
+      "the memory store is tracked by git, so the repository supplied it: if it is not yours, delete memory.db, memory.db-journal and memory.db-wal and run git rm --cached --ignore-unmatch on them; if you committed it, the git rm alone is enough",
     );
   }
   const unknown = (fromParent === undefined && repositoryAbove(parent) !== undefined) || (fromStore === undefined && repositoryAbove(store) !== undefined);

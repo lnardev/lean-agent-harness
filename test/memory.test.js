@@ -478,7 +478,7 @@ function assertRefused(res, reason) {
 }
 
 // Untracking leaves the supplied file on disk, so the advice must say to delete it, not only to untrack it.
-const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal.*git rm --cached --ignore-unmatch/;
+const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal and run git rm --cached --ignore-unmatch on them;/;
 
 test("every command refuses a memory.db that git tracks and leaves it untouched", () => {
   const root = repoWithStore(true);
@@ -1098,4 +1098,73 @@ test("an empty database file opens", () => {
   const res = mem(dir, ["context"]);
   assert.strictEqual(res.status, 0, res.stderr);
   assert.strictEqual(res.stdout, "not in memory\n");
+});
+
+const CASE_INSENSITIVE_SKIP = (() => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, "probe"), "");
+  return fs.existsSync(path.join(dir, "PROBE")) ? false : "needs a case-insensitive file system";
+})();
+
+/**
+ * @param {string} onDisk the directory holding the store as the file system spells it @param {string} indexed as the index does
+ * @returns {string} the directory, in a repository whose index tracks the store under the other spelling
+ */
+function storeIndexedAs(onDisk, indexed) {
+  const root = tmpDir();
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  const project = path.join(root, onDisk);
+  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+  const blob = gitIn(root, ["hash-object", "-w", "--stdin"], "supplied").stdout.trim();
+  assert.strictEqual(gitIn(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${indexed}/.memory/memory.db`]).status, 0);
+  return project;
+}
+
+for (const [onDisk, indexed] of [["SUB", "sub"], ["Ä", "ä"]]) {
+  test(`a tracked store is refused when the index spells its parent ${indexed} and the disk ${onDisk}`, { skip: CASE_INSENSITIVE_SKIP }, () => {
+    const project = storeIndexedAs(onDisk, indexed);
+    const commands = [["context"], ["search", "supplied"], ["save", "other-key", "--evidence", "x"], ["forget", "planted-entry"], ["rebuild"]];
+    for (const args of commands) assertRefused(memFrom(project, args, "dato"), TRACKED_REFUSAL);
+  });
+}
+
+test("a memory.db tracked under another directory does not refuse an untracked store", () => {
+  const root = repoWithStore(false);
+  fs.mkdirSync(path.join(root, "fixtures"));
+  fs.writeFileSync(path.join(root, "fixtures", "memory.db"), "another");
+  assert.strictEqual(gitIn(root, ["add", "-f", "fixtures/memory.db"]).status, 0);
+  const res = memFrom(root, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+});
+
+/** @param {string} root @param {NodeJS.ProcessEnv} extra @returns {import("node:child_process").SpawnSyncReturns<string>} `context` under the user's own git variables */
+function contextWithGitEnv(root, extra) {
+  const env = { ...isolatedEnv(), ...extra };
+  delete env.MEMORY_DIR;
+  return spawnSync(process.execPath, [SCRIPT, "context"], { cwd: root, encoding: "utf8", env });
+}
+
+for (const name of ["GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"]) {
+  test(`${name}=1 in the environment does not change what the tracking check finds`, () => {
+    assertRefused(contextWithGitEnv(repoWithStore(true), { [name]: "1" }), TRACKED_REFUSAL);
+    const untracked = contextWithGitEnv(repoWithStore(false), { [name]: "1" });
+    assert.strictEqual(untracked.status, 0, untracked.stderr);
+  });
+}
+
+test("an untracked store opens when only the system configuration marks its repository safe", () => {
+  const root = repoWithStore(false);
+  const system = path.join(tmpDir(), "gitconfig");
+  fs.writeFileSync(system, "[safe]\n\tdirectory = *\n");
+  const env = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: "0" };
+  const res = contextWithGitEnv(root, env);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+});
+
+test("a store inside the .git directory opens: git cannot track a file there", () => {
+  const root = tmpDir();
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  const res = mem(path.join(root, ".git", "memory"), ["save", "auth-token-expiry", "--evidence", "x"], "dato", root);
+  assert.strictEqual(res.status, 0, res.stderr);
 });
