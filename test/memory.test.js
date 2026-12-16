@@ -477,7 +477,8 @@ function assertRefused(res, reason) {
   assert.match(res.stderr, reason);
 }
 
-const TRACKED_REFUSAL = /^mem: memory\.db is tracked by git.*git rm --cached/;
+// Untracking leaves the supplied file on disk, so the advice must say to delete it, not only to untrack it.
+const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal.*git rm --cached/;
 
 test("every command refuses a memory.db that git tracks and leaves it untouched", () => {
   const root = repoWithStore(true);
@@ -524,8 +525,39 @@ test("a store is refused, and not created, when a repository is above it and git
   const root = tmpDir();
   fs.mkdirSync(path.join(root, ".git"));
   const res = memFrom(root, ["save", "auth-token-expiry", "--evidence", "x"], "dato");
-  assertRefused(res, /^mem: memory\.db may be tracked by git: git cannot tell/);
+  assertRefused(res, /^mem: the memory store may be tracked by git: git cannot tell/);
   assert.ok(!fs.existsSync(path.join(root, ".memory", "memory.db")));
+});
+
+/** @param {string} root @returns {import("node:child_process").SpawnSyncReturns<string>} `context` run while git fails inside any `.memory` directory */
+function contextWithGitFailingInStore(root) {
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const shimDir = tmpDir();
+  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\ncase "$(pwd)" in */.memory) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  return spawnSync(process.execPath, [SCRIPT, "context"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...isolatedEnv(), MEMORY_DIR: "", PATH: `${shimDir}${path.delimiter}${process.env.PATH}` },
+  });
+}
+
+test("a store that is its own repository is refused when git fails inside it, and opens when git answers", () => {
+  const root = repoWithStore(false);
+  const store = path.join(root, ".memory");
+  assert.strictEqual(gitIn(store, ["init", "-q"]).status, 0);
+  const opened = memFrom(root, ["context"]);
+  assert.strictEqual(opened.status, 0, opened.stderr);
+  assert.match(opened.stdout, /^auth-token-expiry \|/m);
+  assertRefused(contextWithGitFailingInStore(root), /^mem: the memory store may be tracked by git: git cannot tell/);
+});
+
+test("a store that is its own repository opens when no repository is above it, even if git cannot answer there", () => {
+  const bare = tmpDir();
+  assert.strictEqual(memFrom(bare, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  assert.strictEqual(gitIn(path.join(bare, ".memory"), ["init", "-q"]).status, 0);
+  const res = memFrom(bare, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
 });
 
 test("with git missing from PATH a store inside a repository is refused and one outside git opens", () => {
@@ -970,4 +1002,72 @@ test("search and context do not print a supplied row whose topic key could forge
     assert.doesNotMatch(res.stdout, /forged line/, args[0]);
     assert.match(res.stdout, /^auth-node \|/m, args[0]);
   }
+});
+
+/** @param {string} dir a store directory @param {string} sql run against its database, as whoever supplied it would */
+function alterStore(dir, sql) {
+  const { DatabaseSync } = require("node:sqlite");
+  // defensive mode would forbid the writable_schema case; a supplied file is not built under it
+  const db = new DatabaseSync(path.join(dir, "memory.db"), /** @type {object} */ ({ defensive: false }));
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+/** @returns {string} a store directory holding one entry saved by mem.js */
+function savedStore() {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  return dir;
+}
+
+const FOREIGN_SCHEMAS = [
+  { name: "a view", sql: "create view extra as select 1", held: "a view or trigger" },
+  { name: "a trigger", sql: "create trigger extra after insert on entries begin delete from anchors; end", held: "a view or trigger" },
+  {
+    name: "a view whose type is stored in another case and as a blob",
+    sql: "create view extra as select 1; pragma writable_schema = on; update sqlite_schema set type = cast('VIEW' as blob) where name = 'extra'",
+    held: "a view or trigger",
+  },
+  { name: "a virtual generated column", sql: "alter table entries add column extra generated always as (body) virtual", held: "a generated column" },
+  { name: "a stored generated column", sql: "create table extra(a, b generated always as (a) stored)", held: "a generated column" },
+];
+
+for (const { name, sql, held } of FOREIGN_SCHEMAS) {
+  test(`every command refuses a database holding ${name} and leaves it untouched`, () => {
+    const dir = savedStore();
+    alterStore(dir, sql);
+    const before = fs.readFileSync(path.join(dir, "memory.db"));
+    const commands = [
+      { args: ["context"], input: "" },
+      { args: ["search", "dato"], input: "" },
+      { args: ["save", "other-key", "--evidence", "x"], input: "dato" },
+      { args: ["forget", "auth-token-expiry"], input: "" },
+      { args: ["rebuild"], input: "" },
+    ];
+    const refusal = new RegExp(`^mem: memory\\.db holds ${held} mem\\.js never creates; refusing to use it$`, "m");
+    for (const { args, input } of commands) assertRefused(mem(dir, args, input), refusal);
+    assert.deepStrictEqual(fs.readFileSync(path.join(dir, "memory.db")), before);
+  });
+}
+
+test("a database made by mem.js, with its FTS5 shadow tables and an extra plain index, still opens", () => {
+  const dir = savedStore();
+  alterStore(dir, "create index extra on entries(updated_at)");
+  assert.strictEqual(mem(dir, ["save", "other-key", "--evidence", "x"], "altro").status, 0);
+  const res = mem(dir, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+  assert.match(res.stdout, /^other-key \|/m);
+});
+
+test("an empty database file opens", () => {
+  const dir = storeDir();
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "memory.db"), "");
+  const res = mem(dir, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(res.stdout, "not in memory\n");
 });

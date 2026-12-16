@@ -238,6 +238,20 @@ function assertOwnJournal(dir) {
   if (journalTail(file)?.equals(JOURNAL_MAGIC)) throw new UserError("memory.db-journal names another file; delete it");
 }
 
+/**
+ * A supplied view or trigger could loop for ever or rewrite entries; a generated column could exhaust memory.
+ * SQLite loads a schema row whatever the case or storage class of its type, so the allowed types are the ones listed.
+ * @param {Db} db @returns {string | undefined} what the database holds that mem.js never creates
+ */
+function foreignSchema(db) {
+  const other = db.prepare("select 1 from sqlite_schema where lower(cast(type as text)) not in ('table', 'index') limit 1");
+  if (other.get() !== undefined) return "a view or trigger";
+  const generated = db.prepare(
+    "select 1 from sqlite_schema s, pragma_table_xinfo(s.name) x where lower(cast(s.type as text)) = 'table' and x.hidden in (2, 3) limit 1",
+  );
+  return generated.get() === undefined ? undefined : "a generated column";
+}
+
 /** @param {string} dir @returns {Db} */
 function openStore(dir) {
   const { DatabaseSync } = loadSqlite();
@@ -254,6 +268,11 @@ function openStore(dir) {
   }
   const db = new DatabaseSync(dbFile);
   db.exec(`pragma busy_timeout = ${busyTimeout()}`);
+  const foreign = foreignSchema(db);
+  if (foreign !== undefined) {
+    db.close();
+    throw new UserError(`memory.db holds ${foreign} mem.js never creates; refusing to use it`);
+  }
   db.exec(
     "create table if not exists entries(topic_key text primary key, updated_at text not null, evidence text not null, body text not null);" +
       "create virtual table if not exists search using fts5(topic_key, body);" +
@@ -460,20 +479,24 @@ function repositoryAbove(start) {
 
 /**
  * A store git tracks came from the repository, not from this user: its database, or a journal or WAL that SQLite
- * would replay, can be anything. Asked from the parent too, so a repository inside the store cannot answer for it.
+ * would replay, can be anything. Asked from the parent too, so a repository inside the store cannot answer for it;
+ * each question that git fails to answer counts as unknown when a repository stands at or above where it was asked.
  * @param {string} dir the store directory @throws {UserError} when git tracks a file of the store, or cannot tell
  */
 function assertUntracked(dir) {
   const store = path.resolve(dir);
+  const parent = path.dirname(store);
   const listed = (/** @type {string} */ cwd, /** @type {string} */ prefix) =>
     gitOutput(cwd, ["ls-files", "--", ...STORE_FILES.map((file) => `:(literal,icase)${prefix}${file}`)]);
-  const fromParent = listed(path.dirname(store), `${path.basename(store)}/`);
-  if (fromParent || listed(store, "")) {
-    throw new UserError("memory.db is tracked by git, so the repository supplied it; remove it from the index (git rm --cached) to use it");
+  const fromParent = listed(parent, `${path.basename(store)}/`);
+  const fromStore = listed(store, "");
+  if (fromParent || fromStore) {
+    throw new UserError(
+      "the memory store is tracked by git, so the repository supplied it: if it is not yours, delete memory.db, memory.db-journal and memory.db-wal; if you committed it, run git rm --cached on them",
+    );
   }
-  if (fromParent === undefined && repositoryAbove(path.dirname(store)) !== undefined) {
-    throw new UserError("memory.db may be tracked by git: git cannot tell, so it is not opened");
-  }
+  const unknown = (fromParent === undefined && repositoryAbove(parent) !== undefined) || (fromStore === undefined && repositoryAbove(store) !== undefined);
+  if (unknown) throw new UserError("the memory store may be tracked by git: git cannot tell, so it is not opened");
 }
 
 /**
