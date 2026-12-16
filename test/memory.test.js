@@ -478,7 +478,7 @@ function assertRefused(res, reason) {
 }
 
 // Untracking leaves the supplied file on disk, so the advice must say to delete it, not only to untrack it.
-const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal.*git rm --cached/;
+const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal.*git rm --cached --ignore-unmatch/;
 
 test("every command refuses a memory.db that git tracks and leaves it untouched", () => {
   const root = repoWithStore(true);
@@ -513,6 +513,20 @@ test("a store file is refused whatever case git tracks it under, and when .gitig
   const hidden = repoWithStore(true);
   fs.writeFileSync(path.join(hidden, ".gitignore"), ".memory/\n");
   assertRefused(memFrom(hidden, ["context"]), TRACKED_REFUSAL);
+});
+
+test("a bare repository layout committed beside the store cannot answer for it", () => {
+  const root = tmpDir();
+  const project = path.join(root, "sub");
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+  for (const dir of ["objects", "refs"]) {
+    fs.mkdirSync(path.join(project, dir));
+    fs.writeFileSync(path.join(project, dir, "keep"), "");
+  }
+  fs.writeFileSync(path.join(project, "HEAD"), "ref: refs/heads/main\n");
+  assert.strictEqual(gitIn(root, ["add", "-f", "sub"]).status, 0);
+  assertRefused(memFrom(project, ["context"]), /^mem: the memory store may be tracked by git: git cannot tell/);
 });
 
 test("a repository nested inside the store cannot answer for it", () => {
@@ -1023,19 +1037,34 @@ function savedStore() {
   return dir;
 }
 
+const ENTRIES_COLUMNS = "topic_key text primary key, updated_at text not null, evidence text not null";
+
 const FOREIGN_SCHEMAS = [
-  { name: "a view", sql: "create view extra as select 1", held: "a view or trigger" },
-  { name: "a trigger", sql: "create trigger extra after insert on entries begin delete from anchors; end", held: "a view or trigger" },
+  { name: "a view", sql: "create view extra as select 1" },
+  { name: "a trigger", sql: "create trigger extra after insert on entries begin delete from anchors; end" },
   {
     name: "a view whose type is stored in another case and as a blob",
     sql: "create view extra as select 1; pragma writable_schema = on; update sqlite_schema set type = cast('VIEW' as blob) where name = 'extra'",
-    held: "a view or trigger",
   },
-  { name: "a virtual generated column", sql: "alter table entries add column extra generated always as (body) virtual", held: "a generated column" },
-  { name: "a stored generated column", sql: "create table extra(a, b generated always as (a) stored)", held: "a generated column" },
+  { name: "a virtual generated column", sql: "alter table entries add column extra generated always as (body) virtual" },
+  { name: "a stored generated column", sql: "create table extra(a, b generated always as (a) stored)" },
+  {
+    name: "a generated column beside a table named pragma_table_xinfo",
+    sql: "alter table entries add column extra generated always as (body) virtual; create virtual table pragma_table_xinfo using fts5(hidden)",
+  },
+  { name: "an extra index", sql: "create index extra on entries(updated_at)" },
+  { name: "an index on an expression", sql: "create index extra on entries(length(body))" },
+  { name: "a CHECK constraint", sql: `drop table entries; create table entries(${ENTRIES_COLUMNS}, body text not null check (length(body) > 0))` },
+  { name: "a conflict clause", sql: `drop table entries; create table entries(${ENTRIES_COLUMNS} unique on conflict replace, body text not null)` },
+  {
+    name: "a virtual table of an unknown module",
+    sql: "pragma writable_schema = on; insert into sqlite_schema values('table', 'vx', 'vx', 0, 'CREATE VIRTUAL TABLE vx USING nosuchmod(a)')",
+  },
 ];
 
-for (const { name, sql, held } of FOREIGN_SCHEMAS) {
+const FOREIGN_REFUSAL = /^mem: memory\.db holds a schema mem\.js never creates; refusing to use it\n/m;
+
+for (const { name, sql } of FOREIGN_SCHEMAS) {
   test(`every command refuses a database holding ${name} and leaves it untouched`, () => {
     const dir = savedStore();
     alterStore(dir, sql);
@@ -1047,16 +1076,15 @@ for (const { name, sql, held } of FOREIGN_SCHEMAS) {
       { args: ["forget", "auth-token-expiry"], input: "" },
       { args: ["rebuild"], input: "" },
     ];
-    const refusal = new RegExp(`^mem: memory\\.db holds ${held} mem\\.js never creates; refusing to use it$`, "m");
-    for (const { args, input } of commands) assertRefused(mem(dir, args, input), refusal);
+    for (const { args, input } of commands) assertRefused(mem(dir, args, input), FOREIGN_REFUSAL);
     assert.deepStrictEqual(fs.readFileSync(path.join(dir, "memory.db")), before);
   });
 }
 
-test("a database made by mem.js, with its FTS5 shadow tables and an extra plain index, still opens", () => {
+test("a database made by mem.js, with its FTS5 shadow tables, still opens, also without the anchors table", () => {
   const dir = savedStore();
-  alterStore(dir, "create index extra on entries(updated_at)");
   assert.strictEqual(mem(dir, ["save", "other-key", "--evidence", "x"], "altro").status, 0);
+  alterStore(dir, "drop table anchors");
   const res = mem(dir, ["context"]);
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /^auth-token-expiry \|/m);
