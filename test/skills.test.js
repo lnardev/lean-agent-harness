@@ -73,10 +73,8 @@ test("the workflow skills stay within 3000 bytes", () => {
   assert.deepStrictEqual(over, []);
 });
 
-test("memory explains the WARNING line that context prints for a git-tracked store", () => {
-  const text = skill("memory");
-  assert.match(text, /WARNING: memory\.db is tracked by git/);
-  assert.match(text, /unverified/i);
+test("memory says that a store git tracks is refused and to tell the user", () => {
+  assert.match(skill("memory"), /store that git tracks is refused.*say so to the user.*untracking it does not make its content yours/i);
 });
 
 test("plan-flow gives each slice acceptance criteria, and a high-risk one its compatibility and release rollback", () => {

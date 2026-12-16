@@ -290,8 +290,8 @@ function memFrom(/** @type {string} */ cwd, /** @type {string[]} */ args, input 
 for (const marker of ["directory", "file"]) {
   test(`the store is found from a subdirectory of a project whose .git is a ${marker}`, () => {
     const root = tmpDir();
-    if (marker === "directory") fs.mkdirSync(path.join(root, ".git"));
-    else fs.writeFileSync(path.join(root, ".git"), "gitdir: /elsewhere\n");
+    const init = marker === "directory" ? ["init", "-q"] : ["init", "-q", "--separate-git-dir", path.join(tmpDir(), "gitdir")];
+    assert.strictEqual(gitIn(root, init).status, 0);
     const sub = path.join(root, "src", "deep");
     fs.mkdirSync(sub, { recursive: true });
     assert.strictEqual(memFrom(sub, ["save", "auth-root", "--evidence", "x"], "desde src").status, 0);
@@ -345,7 +345,8 @@ test("a .memory above the git root is never adopted", () => {
   const home = tmpDir();
   fs.mkdirSync(path.join(home, ".memory"));
   const proj = path.join(home, "proj");
-  fs.mkdirSync(path.join(proj, ".git"), { recursive: true });
+  fs.mkdirSync(proj);
+  assert.strictEqual(gitIn(proj, ["init", "-q"]).status, 0);
   const sub = path.join(proj, "sub");
   fs.mkdirSync(sub);
   assert.strictEqual(memFrom(sub, ["save", "auth-x", "--evidence", "x"], "nota").status, 0);
@@ -464,34 +465,142 @@ function repoWithStore(tracked) {
   return root;
 }
 
-test("context warns first when memory.db is tracked by git, since the repository supplied that content", () => {
+/** @param {string} root @param {string[]} args @param {string} [input] @returns {import("node:child_process").SpawnSyncReturns<string>} */
+function gitIn(root, args, input = "") {
+  return spawnSync("git", args, { cwd: root, input, encoding: "utf8", env: isolatedEnv() });
+}
+
+/** @param {import("node:child_process").SpawnSyncReturns<string>} res @param {RegExp} reason */
+function assertRefused(res, reason) {
+  assert.notStrictEqual(res.status, 0, "a refused store exits non-zero");
+  assert.strictEqual(res.stdout, "", "a refused store prints no entry");
+  assert.match(res.stderr, reason);
+}
+
+// Untracking leaves the supplied file on disk, so the advice must say to delete it, not only to untrack it.
+const TRACKED_REFUSAL = /^mem: the memory store is tracked by git.*delete.*memory\.db-journal.*memory\.db-wal and run git rm --cached --ignore-unmatch on them;/;
+
+test("every command refuses a memory.db that git tracks and leaves it untouched", () => {
   const root = repoWithStore(true);
-  const lines = memFrom(root, ["context"]).stdout.trim().split("\n");
-  assert.match(lines[0], /^WARNING: .*tracked by git.*unverified/);
-  assert.match(lines.at(-1) ?? "", /^auth-token-expiry \|/);
+  const dbFile = path.join(root, ".memory", "memory.db");
+  const before = fs.readFileSync(dbFile);
+  const commands = [
+    { args: ["context"], input: "" },
+    { args: ["search", "auth"], input: "" },
+    { args: ["save", "other-key", "--evidence", "x"], input: "dato" },
+    { args: ["forget", "auth-token-expiry"], input: "" },
+    { args: ["rebuild"], input: "" },
+  ];
+  for (const { args, input } of commands) assertRefused(memFrom(root, args, input), TRACKED_REFUSAL);
+  assert.deepStrictEqual(fs.readFileSync(dbFile), before);
 });
 
-test("context does not warn when memory.db is untracked or the store is outside git", () => {
-  assert.doesNotMatch(memFrom(repoWithStore(false), ["context"]).stdout, /WARNING/);
-  const bare = tmpDir();
-  assert.strictEqual(memFrom(bare, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
-  assert.doesNotMatch(memFrom(bare, ["context"]).stdout, /WARNING/);
+for (const name of ["memory.db-journal", "memory.db-wal"]) {
+  test(`${name} tracked by git is refused even when memory.db is not`, () => {
+    const root = repoWithStore(false);
+    fs.writeFileSync(path.join(root, ".memory", name), "supplied by the repository");
+    assert.strictEqual(gitIn(root, ["add", "-f", `.memory/${name}`]).status, 0);
+    assertRefused(memFrom(root, ["context"]), TRACKED_REFUSAL);
+    assertRefused(memFrom(root, ["save", "other-key", "--evidence", "x"], "dato"), TRACKED_REFUSAL);
+  });
+}
+
+test("a store file is refused whatever case git tracks it under, and when .gitignore hides the directory", () => {
+  const root = repoWithStore(false);
+  const blob = gitIn(root, ["hash-object", "-w", "--stdin"], "supplied").stdout.trim();
+  assert.strictEqual(gitIn(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},.memory/MEMORY.DB`]).status, 0);
+  assertRefused(memFrom(root, ["context"]), TRACKED_REFUSAL);
+  const hidden = repoWithStore(true);
+  fs.writeFileSync(path.join(hidden, ".gitignore"), ".memory/\n");
+  assertRefused(memFrom(hidden, ["context"]), TRACKED_REFUSAL);
 });
 
-test("context fails open when git is not on PATH", () => {
+test("a bare repository layout committed beside the store cannot answer for it", () => {
+  const root = tmpDir();
+  const project = path.join(root, "sub");
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+  for (const dir of ["objects", "refs"]) {
+    fs.mkdirSync(path.join(project, dir));
+    fs.writeFileSync(path.join(project, dir, "keep"), "");
+  }
+  fs.writeFileSync(path.join(project, "HEAD"), "ref: refs/heads/main\n");
+  assert.strictEqual(gitIn(root, ["add", "-f", "sub"]).status, 0);
+  assertRefused(memFrom(project, ["context"]), /^mem: the memory store may be tracked by git: git cannot tell/);
+});
+
+test("a repository nested inside the store cannot answer for it", () => {
   const root = repoWithStore(true);
-  const res = spawnSync(process.execPath, [SCRIPT, "context"], {
+  assert.strictEqual(gitIn(path.join(root, ".memory"), ["init", "-q"]).status, 0);
+  assertRefused(memFrom(root, ["context"]), TRACKED_REFUSAL);
+});
+
+test("a store is refused, and not created, when a repository is above it and git cannot tell", () => {
+  const root = tmpDir();
+  fs.mkdirSync(path.join(root, ".git"));
+  const res = memFrom(root, ["save", "auth-token-expiry", "--evidence", "x"], "dato");
+  assertRefused(res, /^mem: the memory store may be tracked by git: git cannot tell/);
+  assert.ok(!fs.existsSync(path.join(root, ".memory", "memory.db")));
+});
+
+/** @param {string} root @returns {import("node:child_process").SpawnSyncReturns<string>} `context` run while git fails inside any `.memory` directory */
+function contextWithGitFailingInStore(root) {
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const shimDir = tmpDir();
+  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\ncase "$(pwd)" in */.memory) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  return spawnSync(process.execPath, [SCRIPT, "context"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...isolatedEnv(), MEMORY_DIR: "", PATH: tmpDir() },
+    env: { ...isolatedEnv(), MEMORY_DIR: "", PATH: `${shimDir}${path.delimiter}${process.env.PATH}` },
   });
+}
+
+test("a store that is its own repository is refused when git fails inside it, and opens when git answers", () => {
+  const root = repoWithStore(false);
+  const store = path.join(root, ".memory");
+  assert.strictEqual(gitIn(store, ["init", "-q"]).status, 0);
+  const opened = memFrom(root, ["context"]);
+  assert.strictEqual(opened.status, 0, opened.stderr);
+  assert.match(opened.stdout, /^auth-token-expiry \|/m);
+  assertRefused(contextWithGitFailingInStore(root), /^mem: the memory store may be tracked by git: git cannot tell/);
+});
+
+test("a store that is its own repository opens when no repository is above it, even if git cannot answer there", () => {
+  const bare = tmpDir();
+  assert.strictEqual(memFrom(bare, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  assert.strictEqual(gitIn(path.join(bare, ".memory"), ["init", "-q"]).status, 0);
+  const res = memFrom(bare, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+});
+
+test("with git missing from PATH a store inside a repository is refused and one outside git opens", () => {
+  const env = { ...isolatedEnv(), PATH: tmpDir() };
+  delete env.MEMORY_DIR;
+  const run = (/** @type {string} */ cwd, /** @type {string[]} */ args, input = "") =>
+    spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: "utf8", env });
+  assertRefused(run(repoWithStore(false), ["context"]), /git cannot tell/);
+  const bare = tmpDir();
+  assert.strictEqual(run(bare, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  assert.match(run(bare, ["context"]).stdout, /^auth-token-expiry \|/m);
+});
+
+test("a store git does not track opens, and so does one beside a tracked file of the same name elsewhere", () => {
+  const root = repoWithStore(false);
+  fs.mkdirSync(path.join(root, "other"));
+  fs.writeFileSync(path.join(root, "other", "memory.db"), "not the store");
+  assert.strictEqual(gitIn(root, ["add", "other/memory.db"]).status, 0);
+  const res = memFrom(root, ["context"]);
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /^auth-token-expiry \|/m);
   assert.doesNotMatch(res.stdout, /WARNING/);
+  const bare = tmpDir();
+  assert.strictEqual(memFrom(bare, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  assert.match(memFrom(bare, ["context"]).stdout, /^auth-token-expiry \|/m);
 });
 
-test("context runs git with config-driven program execution disabled", () => {
-  const root = repoWithStore(true);
+test("mem.js runs git with config-driven program execution disabled", () => {
+  const root = repoWithStore(false);
   const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
   const shimDir = tmpDir();
   const log = path.join(shimDir, "git.log");
@@ -503,8 +612,10 @@ test("context runs git with config-driven program execution disabled", () => {
     env: { ...isolatedEnv(), MEMORY_DIR: "", PATH: `${shimDir}${path.delimiter}${process.env.PATH}` },
   });
   assert.strictEqual(res.status, 0, res.stderr);
-  assert.match(res.stdout, /^WARNING/);
-  for (const call of fs.readFileSync(log, "utf8").trim().split("\n")) {
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+  const calls = fs.readFileSync(log, "utf8").trim().split("\n");
+  assert.ok(calls.some((call) => / ls-files /.test(call)), "the tracked check ran git");
+  for (const call of calls) {
     assert.match(call, /^1 --no-optional-locks -c core\.fsmonitor=false /, "system git config ignored, nothing configured runs");
   }
 });
@@ -805,9 +916,8 @@ test("context with maximal facts and entries inside git stays under the 10,000 c
   for (const key of ["checkpoint", "session-summary", ...Array.from({ length: 12 }, (_, i) => `${"long-".repeat(15)}${i}`)]) {
     saveIn(repo.root, key, body);
   }
-  repo.git("add", "-f", ".memory/memory.db");
-  repo.git("commit", "-q", "-m", "store");
-  repo.git("commit", "-q", "--amend", "-m", "orphan the anchors");
+  repo.git("commit", "-q", "--allow-empty", "-m", "store");
+  repo.git("commit", "-q", "--amend", "--allow-empty", "-m", "orphan the anchors");
   for (let i = 10; i < 25; i += 1) repo.write(`${"d".repeat(200)}${i}`, "x\n");
   repo.write(".tasks/current.md", Array.from({ length: 12 }, () => `- [ ] ${"t".repeat(400)}`).join("\n"));
   const { length } = contextOf(repo.root);
@@ -906,4 +1016,234 @@ test("search and context do not print a supplied row whose topic key could forge
     assert.doesNotMatch(res.stdout, /forged line/, args[0]);
     assert.match(res.stdout, /^auth-node \|/m, args[0]);
   }
+});
+
+/** @param {string} dir a store directory @param {string} sql run against its database, as whoever supplied it would */
+function alterStore(dir, sql) {
+  const { DatabaseSync } = require("node:sqlite");
+  // defensive mode would forbid the writable_schema case; a supplied file is not built under it
+  const db = new DatabaseSync(path.join(dir, "memory.db"), /** @type {object} */ ({ defensive: false }));
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+/** @returns {string} a store directory holding one entry saved by mem.js */
+function savedStore() {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "auth-token-expiry", "--evidence", "x"], "dato").status, 0);
+  return dir;
+}
+
+const ENTRIES_COLUMNS = "topic_key text primary key, updated_at text not null, evidence text not null";
+
+const FOREIGN_SCHEMAS = [
+  { name: "a view", sql: "create view extra as select 1" },
+  { name: "a trigger", sql: "create trigger extra after insert on entries begin delete from anchors; end" },
+  {
+    name: "a view whose type is stored in another case and as a blob",
+    sql: "create view extra as select 1; pragma writable_schema = on; update sqlite_schema set type = cast('VIEW' as blob) where name = 'extra'",
+  },
+  { name: "a virtual generated column", sql: "alter table entries add column extra generated always as (body) virtual" },
+  { name: "a stored generated column", sql: "create table extra(a, b generated always as (a) stored)" },
+  {
+    name: "a generated column beside a table named pragma_table_xinfo",
+    sql: "alter table entries add column extra generated always as (body) virtual; create virtual table pragma_table_xinfo using fts5(hidden)",
+  },
+  { name: "an extra index", sql: "create index extra on entries(updated_at)" },
+  { name: "an index on an expression", sql: "create index extra on entries(length(body))" },
+  { name: "a CHECK constraint", sql: `drop table entries; create table entries(${ENTRIES_COLUMNS}, body text not null check (length(body) > 0))` },
+  { name: "a conflict clause", sql: `drop table entries; create table entries(${ENTRIES_COLUMNS} unique on conflict replace, body text not null)` },
+  {
+    name: "a virtual table of an unknown module",
+    sql: "pragma writable_schema = on; insert into sqlite_schema values('table', 'vx', 'vx', 0, 'CREATE VIRTUAL TABLE vx USING nosuchmod(a)')",
+  },
+];
+
+const FOREIGN_REFUSAL = /^mem: memory\.db holds a schema mem\.js never creates; refusing to use it\n/m;
+
+for (const { name, sql } of FOREIGN_SCHEMAS) {
+  test(`every command refuses a database holding ${name} and leaves it untouched`, () => {
+    const dir = savedStore();
+    alterStore(dir, sql);
+    const before = fs.readFileSync(path.join(dir, "memory.db"));
+    const commands = [
+      { args: ["context"], input: "" },
+      { args: ["search", "dato"], input: "" },
+      { args: ["save", "other-key", "--evidence", "x"], input: "dato" },
+      { args: ["forget", "auth-token-expiry"], input: "" },
+      { args: ["rebuild"], input: "" },
+    ];
+    for (const { args, input } of commands) assertRefused(mem(dir, args, input), FOREIGN_REFUSAL);
+    assert.deepStrictEqual(fs.readFileSync(path.join(dir, "memory.db")), before);
+  });
+}
+
+test("a database made by mem.js, with its FTS5 shadow tables, still opens, also without the anchors table", () => {
+  const dir = savedStore();
+  assert.strictEqual(mem(dir, ["save", "other-key", "--evidence", "x"], "altro").status, 0);
+  alterStore(dir, "drop table anchors");
+  const res = mem(dir, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+  assert.match(res.stdout, /^other-key \|/m);
+});
+
+test("an empty database file opens", () => {
+  const dir = storeDir();
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "memory.db"), "");
+  const res = mem(dir, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(res.stdout, "not in memory\n");
+});
+
+const CASE_INSENSITIVE_SKIP = (() => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, "probe"), "");
+  return fs.existsSync(path.join(dir, "PROBE")) ? false : "needs a case-insensitive file system";
+})();
+
+/**
+ * @param {string} onDisk the directory holding the store as the file system spells it @param {string} indexed as the index does
+ * @returns {string} the directory, in a repository whose index tracks the store under the other spelling
+ */
+function storeIndexedAs(onDisk, indexed) {
+  const root = tmpDir();
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  const project = path.join(root, onDisk);
+  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+  const blob = gitIn(root, ["hash-object", "-w", "--stdin"], "supplied").stdout.trim();
+  assert.strictEqual(gitIn(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${indexed}/.memory/memory.db`]).status, 0);
+  return project;
+}
+
+for (const [onDisk, indexed] of [["SUB", "sub"], ["Ä", "ä"]]) {
+  test(`a tracked store is refused when the index spells its parent ${indexed} and the disk ${onDisk}`, { skip: CASE_INSENSITIVE_SKIP }, () => {
+    const project = storeIndexedAs(onDisk, indexed);
+    const commands = [["context"], ["search", "supplied"], ["save", "other-key", "--evidence", "x"], ["forget", "planted-entry"], ["rebuild"]];
+    for (const args of commands) assertRefused(memFrom(project, args, "dato"), TRACKED_REFUSAL);
+  });
+}
+
+test("a memory.db tracked under another directory does not refuse an untracked store", () => {
+  const root = repoWithStore(false);
+  fs.mkdirSync(path.join(root, "fixtures"));
+  fs.writeFileSync(path.join(root, "fixtures", "memory.db"), "another");
+  assert.strictEqual(gitIn(root, ["add", "-f", "fixtures/memory.db"]).status, 0);
+  const res = memFrom(root, ["context"]);
+  assert.strictEqual(res.status, 0, res.stderr);
+});
+
+/** @param {string} root @param {NodeJS.ProcessEnv} extra @returns {import("node:child_process").SpawnSyncReturns<string>} `context` under the user's own git variables */
+function contextWithGitEnv(root, extra) {
+  const env = { ...isolatedEnv(), ...extra };
+  delete env.MEMORY_DIR;
+  return spawnSync(process.execPath, [SCRIPT, "context"], { cwd: root, encoding: "utf8", env });
+}
+
+for (const name of ["GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"]) {
+  test(`${name}=1 in the environment does not change what the tracking check finds`, () => {
+    assertRefused(contextWithGitEnv(repoWithStore(true), { [name]: "1" }), TRACKED_REFUSAL);
+    const untracked = contextWithGitEnv(repoWithStore(false), { [name]: "1" });
+    assert.strictEqual(untracked.status, 0, untracked.stderr);
+  });
+}
+
+test("an untracked store opens when only the system configuration marks its repository safe", () => {
+  const root = repoWithStore(false);
+  const system = path.join(tmpDir(), "gitconfig");
+  fs.writeFileSync(system, "[safe]\n\tdirectory = *\n");
+  const env = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: "0" };
+  const res = contextWithGitEnv(root, env);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^auth-token-expiry \|/m);
+});
+
+test("a store inside the .git directory opens: git cannot track a file there", () => {
+  const root = tmpDir();
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  const res = mem(path.join(root, ".git", "memory"), ["save", "auth-token-expiry", "--evidence", "x"], "dato", root);
+  assert.strictEqual(res.status, 0, res.stderr);
+});
+
+const POSIX_SKIP = SKIP || (process.platform === "win32" ? "needs a POSIX shell shim" : false);
+const PERMISSIONS_SKIP = SKIP || (process.platform === "win32" || process.getuid?.() === 0 ? "file permissions are not enforced" : false);
+
+for (const [size, shown] of [
+  [64 * 1024, true],
+  [64 * 1024 + 1, false],
+]) {
+  test(`a plan of ${size} bytes is ${shown ? "read" : "reported as too large"} and the entries stay`, { skip: SKIP }, () => {
+    const repo = repoWithEntry();
+    const item = "- [ ] bounded\n";
+    repo.write(".tasks/current.md", `${item}${"y".repeat(size - item.length)}`);
+    const out = contextOf(repo.root);
+    assert.match(out, shown ? /^ {2}- \[ \] bounded$/m : /^pending tasks: not shown, \.tasks\/current\.md is larger than 64 KiB$/m);
+    assert.match(out, /^build-flags \|/m);
+  });
+}
+
+for (const [name, target] of [
+  ["plan", ".tasks/current.md"],
+  [".tasks directory", ".tasks"],
+]) {
+  test(`an unreadable ${name} keeps the entries and says the tasks are unknown`, { skip: PERMISSIONS_SKIP }, () => {
+    const repo = repoWithEntry();
+    repo.write(".tasks/current.md", "- [ ] hidden\n");
+    const locked = path.join(repo.root, target);
+    const mode = fs.statSync(locked).mode;
+    fs.chmodSync(locked, 0);
+    try {
+      const out = contextOf(repo.root);
+      assert.match(out, /^pending tasks: unknown$/m);
+      assert.match(out, /^build-flags \|/m);
+    } finally {
+      fs.chmodSync(locked, mode);
+    }
+  });
+}
+
+test("bidirectional and invisible characters of repository text are replaced", { skip: SKIP }, () => {
+  const repo = repoWithEntry();
+  const invisible = ["​", "‏", "‪", "‮", "⁦", "⁩"];
+  repo.write(".tasks/current.md", `- [ ] a${invisible.join("b")}c\n`);
+  assert.match(contextOf(repo.root), /^ {2}- \[ \] a\?b\?b\?b\?b\?b\?c$/m);
+});
+
+test("context lists a submodule whose commit moved", { skip: SKIP }, () => {
+  const repo = repoWithEntry();
+  const inner = new Repo();
+  repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.root, "lib");
+  repo.git("commit", "-q", "-m", "submodule");
+  repo.git("-C", "lib", "commit", "-q", "--allow-empty", "-m", "moved");
+  assert.match(contextOf(repo.root), /^changed files: 1\n {2} M lib$/m);
+});
+
+test("slow history lookups share one time budget and never cost the facts", { skip: POSIX_SKIP }, () => {
+  const repo = new Repo();
+  const keys = ["auth-one", "auth-two", "auth-three", "auth-four", "auth-five", "auth-six"];
+  for (const key of keys) {
+    repo.commit(`${key}.txt`);
+    saveIn(repo.root, key, "nota");
+  }
+  repo.commit("last.txt");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const shimDir = tmpDir();
+  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\ncase " $* " in *" rev-list "*) sleep 1.5;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  const started = Date.now();
+  const res = contextWithGitEnv(repo.root, { PATH: `${shimDir}${path.delimiter}${process.env.PATH}` });
+  const elapsed = Date.now() - started;
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^repo: branch main @ /m);
+  for (const key of keys) assert.match(res.stdout, new RegExp(`^${key} \\|`, "m"));
+  assert.ok(elapsed < 7000, `six lookups of 1.5 s took ${elapsed} ms`);
+});
+
+test("search marks a cut line too", () => {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "build-flags", "--evidence", "x"], "uno\ndos").status, 0);
+  assert.match(mem(dir, ["search", "uno"]).stdout, /\| uno…$/m);
 });
