@@ -1308,3 +1308,56 @@ test("a GIT_DIR that names nothing does not refuse an untracked store", { skip: 
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /^build-flags \|/m);
 });
+
+/** @returns {string} a directory holding `.bare`, a bare repository, and a `.git` file that names it */
+function bareContainer() {
+  const root = tmpDir();
+  assert.strictEqual(gitIn(root, ["init", "-q", "--bare", ".bare"]).status, 0);
+  fs.writeFileSync(path.join(root, ".git"), "gitdir: ./.bare\n");
+  return root;
+}
+
+const CANNOT_TELL = /^mem: the memory store may be tracked by git: git cannot tell/;
+
+test("an untracked store works at the root of a bare repository with worktrees", { skip: SKIP }, () => {
+  const root = bareContainer();
+  saveIn(root, "build-flags", "compilar");
+  assert.match(contextOf(root), /^build-flags \|/m);
+});
+
+test("a bare repository whose index is not empty does not vouch for a store", { skip: SKIP }, () => {
+  const root = bareContainer();
+  const blob = gitIn(root, ["hash-object", "-w", "--stdin"], "x").stdout.trim();
+  assert.strictEqual(gitIn(path.join(root, ".bare"), ["--git-dir", ".", "update-index", "--add", "--cacheinfo", `100644,${blob},a.txt`]).status, 0);
+  assertRefused(memFrom(root, ["save", "build-flags", "--evidence", "x"], "dato"), CANNOT_TELL);
+});
+
+test("a checkout set to core.bare with tracked files stays refused", { skip: SKIP }, () => {
+  const repo = new Repo();
+  repo.git("config", "core.bare", "true");
+  assertRefused(memFrom(repo.root, ["save", "build-flags", "--evidence", "x"], "dato"), CANNOT_TELL);
+});
+
+test("a .git file naming a missing directory stays refused", { skip: SKIP }, () => {
+  const root = tmpDir();
+  fs.writeFileSync(path.join(root, ".git"), "gitdir: ./.gone\n");
+  assertRefused(memFrom(root, ["save", "build-flags", "--evidence", "x"], "dato"), CANNOT_TELL);
+});
+
+test("a committed bare layout stays refused by a git that ignores safe.bareRepository", { skip: POSIX_SKIP }, () => {
+  const root = tmpDir();
+  const project = path.join(root, "sub");
+  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+  for (const dir of ["objects", "refs"]) {
+    fs.mkdirSync(path.join(project, dir));
+    fs.writeFileSync(path.join(project, dir, "keep"), "");
+  }
+  fs.writeFileSync(path.join(project, "HEAD"), "ref: refs/heads/main\n");
+  assert.strictEqual(gitIn(root, ["add", "-f", "sub"]).status, 0);
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const shimDir = tmpDir();
+  const drop = 'for a; do [ "$a" = safe.bareRepository=explicit ] && a=lah.ignored=1; set -- "$@" "$a"; shift; done';
+  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\n${drop}\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  assertRefused(contextWithGitEnv(project, { PATH: `${shimDir}${path.delimiter}${process.env.PATH}` }), CANNOT_TELL);
+});

@@ -13,6 +13,9 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 - `memory`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` are no longer passed to git, so a value inherited from the environment cannot make a tracked store or task file look untracked. A work tree that is managed only through these variables is no longer consulted.
 
+- `memory`: a git older than 2.38 can no longer be told by a committed bare repository layout that a tracked store sits inside a git directory; only the git directory named by the real `.git` entry counts.
+- `memory`: an untracked store at the root of a bare repository with worktrees (a `.git` file naming `.bare`, with an empty index) is accepted again.
+
 ### Fixed
 
 - `memory`: `context` no longer loses the entries, or stays silent about the tasks, when `.tasks/current.md` is larger than 64 KiB (it says so) or cannot be read (`pending tasks: unknown`). Control, format, bidirectional and other invisible characters in repository text, tag characters included, are replaced with `?`. A submodule whose commit moved is listed as changed. The git calls that only inform the output share a 4 s budget.
