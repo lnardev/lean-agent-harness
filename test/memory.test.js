@@ -1337,20 +1337,26 @@ test("a .git file naming a missing directory stays refused", { skip: SKIP }, () 
   assertRefused(memFrom(root, ["save", "build-flags", "--evidence", "x"], "dato"), CANNOT_TELL);
 });
 
-test("a committed bare layout stays refused by a git that ignores safe.bareRepository", { skip: FACTS_SKIP }, () => {
-  const root = tmpDir();
-  const project = path.join(root, "sub");
-  assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
-  assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
-  for (const dir of ["objects", "refs"]) {
-    fs.mkdirSync(path.join(project, dir));
-    fs.writeFileSync(path.join(project, dir, "keep"), "");
-  }
-  fs.writeFileSync(path.join(project, "HEAD"), "ref: refs/heads/main\n");
-  assert.strictEqual(gitIn(root, ["add", "-f", "sub"]).status, 0);
-  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
-  const shimDir = tmpDir();
-  const drop = 'for a; do [ "$a" = safe.bareRepository=explicit ] && a=lah.ignored=1; set -- "$@" "$a"; shift; done';
-  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\n${drop}\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
-  assertRefused(contextWithGitEnv(project, { PATH: `${shimDir}${path.delimiter}${process.env.PATH}` }), CANNOT_TELL);
-});
+for (const [layout, config] of [
+  ["a bare layout", ""],
+  ["a bare layout that names its own work tree", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n"],
+]) {
+  test(`committed ${layout} stays refused by a git that ignores safe.bareRepository`, { skip: FACTS_SKIP }, () => {
+    const root = tmpDir();
+    const project = path.join(root, "sub");
+    assert.strictEqual(gitIn(root, ["init", "-q"]).status, 0);
+    assert.strictEqual(mem(path.join(project, ".memory"), ["save", "planted-entry", "--evidence", "x"], "supplied").status, 0);
+    for (const dir of ["objects", "refs"]) {
+      fs.mkdirSync(path.join(project, dir));
+      fs.writeFileSync(path.join(project, dir, "keep"), "");
+    }
+    fs.writeFileSync(path.join(project, "HEAD"), "ref: refs/heads/main\n");
+    if (config) fs.writeFileSync(path.join(project, "config"), config);
+    assert.strictEqual(gitIn(root, ["add", "-f", "sub"]).status, 0);
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const shimDir = tmpDir();
+    const drop = 'for a; do [ "$a" = safe.bareRepository=explicit ] && a=lah.ignored=1; set -- "$@" "$a"; shift; done';
+    fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\n${drop}\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+    assertRefused(contextWithGitEnv(project, { PATH: `${shimDir}${path.delimiter}${process.env.PATH}` }), CANNOT_TELL);
+  });
+}

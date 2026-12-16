@@ -534,12 +534,20 @@ function isWithin(dir, file) {
 
 /**
  * A bare repository has no work tree to ask about: with an empty index it tracks nothing anywhere.
- * @param {string} cwd @param {string} gitDir @returns {boolean} whether git answers from gitDir, bare and with an empty index
+ * @param {string} cwd @returns {boolean} whether git answers as a bare repository with an empty index
  */
-function isEmptyBare(cwd, gitDir) {
-  const answer = gitOutput(cwd, ["rev-parse", "--is-bare-repository", "--absolute-git-dir"], STORE_CHECK)?.split("\n");
-  if (answer?.[0] !== "true" || fs.realpathSync.native(answer[1]) !== gitDir) return false;
-  return gitOutput(cwd, ["ls-files", "-z"], STORE_CHECK) === "";
+function isEmptyBare(cwd) {
+  const bare = gitOutput(cwd, ["rev-parse", "--is-bare-repository"], STORE_CHECK)?.trim();
+  return bare === "true" && gitOutput(cwd, ["ls-files", "-z"], STORE_CHECK) === "";
+}
+
+/**
+ * Committed files can pose as a repository, with a work tree of their own choosing, to a git that discovers them.
+ * @param {string} cwd @param {string} gitDir the one the real `.git` entry names @returns {boolean} whether another answers
+ */
+function answersFromElsewhere(cwd, gitDir) {
+  const answering = gitOutput(cwd, ["rev-parse", "--absolute-git-dir"], STORE_CHECK)?.replace(/\n$/, "");
+  return answering !== undefined && fs.realpathSync.native(answering) !== gitDir;
 }
 
 /** @param {string} cwd @returns {string[] | undefined} the tracked store candidates of the repository around cwd, as paths */
@@ -547,9 +555,10 @@ function trackedCandidates(cwd) {
   const gitDir = namedGitDir(cwd);
   // nothing inside the git directory can be in the index
   if (gitDir !== undefined && isWithin(gitDir, cwd)) return [];
+  if (gitDir !== undefined && answersFromElsewhere(cwd, gitDir)) return undefined;
   const root = gitOutput(cwd, ["rev-parse", "--show-toplevel"], STORE_CHECK)?.replace(/\n$/, "");
   const listed = gitOutput(cwd, ["ls-files", "-z", "--full-name", "--", STORE_CANDIDATES], STORE_CHECK);
-  if (root === undefined || listed === undefined) return gitDir !== undefined && isEmptyBare(cwd, gitDir) ? [] : undefined;
+  if (root === undefined || listed === undefined) return gitDir !== undefined && isEmptyBare(cwd) ? [] : undefined;
   return listed
     .split("\0")
     .filter(Boolean)
