@@ -13,7 +13,7 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ### Fixed
 
-- `memory`: `context` no longer loses the entries, or stays silent about the tasks, when `.tasks/current.md` is larger than 64 KiB (it says so) or cannot be read (`pending tasks: unknown`). Invisible and bidirectional characters in repository text are replaced. A submodule whose commit moved is listed as changed. The git calls that only inform the output share a 4 s budget.
+- `memory`: `context` no longer loses the entries, or stays silent about the tasks, when `.tasks/current.md` is larger than 64 KiB (it says so) or cannot be read (`pending tasks: unknown`). Control, format, bidirectional and other invisible characters in repository text, tag characters included, are replaced with `?`. A submodule whose commit moved is listed as changed. The git calls that only inform the output share a 4 s budget.
 
 ## [3.8.0] - 2026-12-15
 

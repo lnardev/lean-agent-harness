@@ -58,8 +58,8 @@ const FACTS_LINE_LENGTH = 200;
 const FACTS_NAME_LENGTH = 100;
 const TOO_LARGE = Symbol("too large");
 const PENDING_ITEM = /^\s*- \[ \] /;
-/** Control characters and line separators, plus the invisible and bidirectional ones that can disguise a line. */
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
+/** Control, format, separator and default-ignorable characters: they can break a line or hide text in it. */
+const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 const EXCLUDED_DIRECTORIES = /(^|\/)\.(memory|tasks)\//;
 
 /** Obvious secret shapes; best effort, not a guarantee. */

@@ -1247,3 +1247,29 @@ test("search marks a cut line too", () => {
   assert.strictEqual(mem(dir, ["save", "build-flags", "--evidence", "x"], "uno\ndos").status, 0);
   assert.match(mem(dir, ["search", "uno"]).stdout, /\| uno…$/m);
 });
+
+/** @param {string} item a pending task of the plan @returns {string} the line context prints for it */
+function printedTask(item) {
+  const repo = repoWithEntry();
+  repo.write(".tasks/current.md", `- [ ] ${item}\n`);
+  const line = contextOf(repo.root)
+    .split("\n")
+    .find((printed) => printed.startsWith("  - [ ] "));
+  return (line ?? "").slice("  - [ ] ".length);
+}
+
+test("format, filler and tag characters of repository text are each replaced once", { skip: SKIP }, () => {
+  const hidden = [0xad, 0x61c, 0x180e, 0x2060, 0xfeff, 0x3164, 0xfe0f, 0xe0041, 0xe0100].map((code) => String.fromCodePoint(code));
+  assert.strictEqual(printedTask(`a${hidden.join("b")}c`), `a${"?b".repeat(hidden.length - 1)}?c`);
+});
+
+test("plain and accented repository text prints unchanged", { skip: SKIP }, () => {
+  const text = `plain ASCII, caf${String.fromCodePoint(0xe9)} ${String.fromCodePoint(0x4e2d)} ${String.fromCodePoint(0x1f600)}`;
+  assert.strictEqual(printedTask(text), text);
+});
+
+test("a line cut after replacement still ends in an ellipsis", { skip: SKIP }, () => {
+  const line = printedTask(String.fromCodePoint(0xe0041).repeat(300));
+  assert.match(line, /^\?+.$/);
+  assert.ok(line.endsWith(String.fromCodePoint(0x2026)));
+});
