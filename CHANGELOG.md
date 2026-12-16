@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-15
+
 ### Changed
 
 - Lower token use: verification runs are trimmed to the summary and failures, RED/GREEN runs only the affected test file, and `GLOSSARY.md` is searched instead of read whole.
