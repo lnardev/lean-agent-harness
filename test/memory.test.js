@@ -1273,3 +1273,38 @@ test("a line cut after replacement still ends in an ellipsis", { skip: SKIP }, (
   assert.match(line, /^\?+.$/);
   assert.ok(line.endsWith(String.fromCodePoint(0x2026)));
 });
+
+/** @returns {Record<string, string>} each git location variable, pointing at another repository or at nothing */
+function foreignGitLocations() {
+  const other = new Repo().root;
+  return {
+    GIT_DIR: path.join(other, ".git"),
+    GIT_WORK_TREE: other,
+    GIT_INDEX_FILE: path.join(tmpDir(), "missing-index"),
+    GIT_COMMON_DIR: path.join(other, ".git"),
+  };
+}
+
+for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) {
+  test(`${name} in the environment does not redirect the tracking checks`, { skip: SKIP }, () => {
+    const extra = { [name]: foreignGitLocations()[name] };
+    const repo = new Repo();
+    const project = path.join(repo.root, "sub");
+    fs.mkdirSync(path.join(project, ".memory"), { recursive: true });
+    saveIn(project, "build-flags", "compilar");
+    const untracked = contextWithGitEnv(project, extra);
+    assert.strictEqual(untracked.status, 0, untracked.stderr);
+    assert.match(untracked.stdout, /^repo: branch main @ /m);
+    repo.write(".tasks/current.md", "- [ ] supplied task\n");
+    repo.git("add", "-f", ".tasks/current.md");
+    assert.doesNotMatch(contextWithGitEnv(project, extra).stdout, /supplied task/);
+    repo.git("add", "-f", "sub/.memory/memory.db");
+    assertRefused(contextWithGitEnv(project, extra), TRACKED_REFUSAL);
+  });
+}
+
+test("a GIT_DIR that names nothing does not refuse an untracked store", { skip: SKIP }, () => {
+  const res = contextWithGitEnv(repoWithEntry().root, { GIT_DIR: path.join(tmpDir(), "nowhere") });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^build-flags \|/m);
+});

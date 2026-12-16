@@ -11,6 +11,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 - `memory`: the tracked-store check also compares files by identity, so an index that spells a parent directory in another letter case no longer hides a supplied store on a case-insensitive file system. The `GIT_*_PATHSPECS` variables no longer change what the check finds, and `safe.directory` set in the system git configuration is honored.
 - `memory`: a `memory.db` whose schema holds anything `mem.js` does not create (view, trigger, index, constraint, conflict clause, generated column, extra or altered table) is now refused by every command that opens it, before any entry is read. A supplied one could loop, rewrite entries or exhaust memory. A database made by `mem.js` opens as before; one you altered by hand, even with a plain index, is refused.
 
+- `memory`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` are no longer passed to git, so a value inherited from the environment cannot make a tracked store or task file look untracked. A work tree that is managed only through these variables is no longer consulted.
+
 ### Fixed
 
 - `memory`: `context` no longer loses the entries, or stays silent about the tasks, when `.tasks/current.md` is larger than 64 KiB (it says so) or cannot be read (`pending tasks: unknown`). Control, format, bidirectional and other invisible characters in repository text, tag characters included, are replaced with `?`. A submodule whose commit moved is listed as changed. The git calls that only inform the output share a 4 s budget.
