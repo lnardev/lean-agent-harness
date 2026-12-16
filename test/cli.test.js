@@ -312,15 +312,24 @@ function orchestrateWithReferences() {
   return [fs.readFileSync(path.join(dir, "SKILL.md"), "utf8"), ...references].join("\n");
 }
 
-test("workflow skills define risk tiers and fresh-context verification for high risk", () => {
+test("workflow skills define risk tiers and fresh-context review for high risk only", () => {
   const skill = (name) => fs.readFileSync(path.join(PKG_ROOT, "skills", name, "SKILL.md"), "utf8");
   assert.match(skill("plan-flow"), /\*\*Risk:\*\* low\|high/, "plan-flow must tag each slice with a risk tier");
-  for (const name of ["orchestrate", "review-audit"]) {
-    assert.match(skill(name), /Risk: high/, `${name}: high-risk path`);
-    assert.match(skill(name), /fresh context/i, `${name}: fresh-context verifier`);
-  }
-  assert.match(orchestrateWithReferences(), /<command>: <observed result>/, "orchestrate: verifier report format");
+  assert.match(skill("review-audit"), /Risk: high/, "review-audit: high-risk path");
+  assert.match(skill("review-audit"), /fresh context/i, "review-audit: fresh-context reviewer");
+  assert.doesNotMatch(orchestrateWithReferences(), /fresh context|subagent/i, "orchestrate spawns no verifier");
   assert.match(agentsMd, /Risk Tier|high-risk/i, "AGENTS.md must name the high-risk items once");
+});
+
+test("verification output and the glossary enter the context trimmed", () => {
+  const skill = (name) => fs.readFileSync(path.join(PKG_ROOT, "skills", name, "SKILL.md"), "utf8");
+  assert.match(agentsMd, /2>&1 \| tail -n 30/, "AGENTS.md: trimmed verification runs");
+  assert.match(agentsMd, /summary line, not the exit code/i, "AGENTS.md: a pipe hides the exit code");
+  assert.match(agentsMd, /affected test file/i, "AGENTS.md: full suite only at the DoD");
+  assert.match(agentsMd, /grep `GLOSSARY\.md`/i, "AGENTS.md: search the glossary");
+  for (const name of ["plan-flow", "review-audit"]) assert.match(skill(name), /grep `GLOSSARY\.md`/i, `${name}: search the glossary`);
+  assert.match(skill("commit"), /trimmed/i, "commit: gates run trimmed");
+  assert.match(skill("plan-flow"), /user's language/i, "plan-flow: the plan is written in the user's language");
 });
 
 test("the 400-line change budget is defined once in orchestrate and enforced at commit", () => {
@@ -346,7 +355,6 @@ test("orchestrate runs every pending slice by default and names each stop condit
   for (const [condition, pattern] of [
     ["failed DoD", /failed DoD/g],
     ["Circuit Breaker", /Circuit Breaker/g],
-    ["high-risk verification", /`Risk: high`/g],
     ["change budget", /400 changed lines/g],
     ["dirty files", /precondition 3/g],
   ]) {
@@ -362,13 +370,10 @@ test("orchestrate runs every pending slice by default and names each stop condit
 });
 
 test("verification evidence is a hash of the working diff, so it goes stale on any edit", () => {
-  const orchestrate = orchestrateWithReferences();
   const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
-  for (const [name, text] of [["orchestrate", orchestrate], ["review-audit", review]]) {
-    assert.match(text, /git diff HEAD \| git hash-object --stdin/, `${name}: hash of the uncommitted diff`);
-    assert.doesNotMatch(text, /HEAD\^\{tree\}/, `${name}: HEAD tree misses uncommitted edits`);
-  }
-  assert.match(orchestrate, /stale/i, "orchestrate: a report for a changed diff is stale");
+  assert.match(review, /git diff HEAD \| git hash-object --stdin/, "hash of the uncommitted diff");
+  assert.doesNotMatch(review, /HEAD\^\{tree\}/, "HEAD tree misses uncommitted edits");
+  assert.match(review, /needs a new review/i, "a changed diff is reviewed again");
 });
 
 test("review reports WARNING and SUGGESTION once and never triggers work from them", () => {
@@ -377,7 +382,7 @@ test("review reports WARNING and SUGGESTION once and never triggers work from th
   assert.match(review, /never trigger/i, "review: non-blocking findings never trigger fixes");
 });
 
-test("review-audit has effort levels, per-axis reviewers, a verification pass and never edits code", () => {
+test("review-audit has effort levels, a single pass, a verification pass and never edits code", () => {
   const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
   assert.match(review, /^argument-hint: "\[low\|medium\|high\] \[target\]"$/m, "review-audit: level argument");
   for (const level of ["low", "medium", "high"]) assert.match(review, new RegExp(`\\*\\*${level}\\*\\*`), `review-audit: ${level} level`);
@@ -385,10 +390,10 @@ test("review-audit has effort levels, per-axis reviewers, a verification pass an
   for (const axis of ["Correctness", "Readability & Bloat", "Architecture & Boundaries", "Safety & Performance"]) {
     assert.match(review, new RegExp(axis), `review-audit: ${axis} axis`);
   }
-  assert.match(review, /one reviewer per axis/i, "review-audit: per-axis reviewers");
+  assert.match(review, /single pass/i, "review-audit: one pass over all axes");
+  assert.doesNotMatch(review, /per axis|in parallel/i, "review-audit: no subagent per axis");
   assert.match(review, /verif(y|ication) pass/i, "review-audit: findings are re-checked before reporting");
   assert.match(review, /security hotspots?/i, "review-audit: flags hotspots for human review");
-  assert.match(review, /sequential/i, "review-audit: hosts without subagents degrade to sequential");
   assert.match(review, /never edit/i, "review-audit: reports only, fixes belong to orchestrate");
 });
 
@@ -439,7 +444,7 @@ test("plan-flow records a clean baseline and pins edge cases, and stays read-onl
 test("orchestrate ends every slice with a fixed report table", () => {
   const text = orchestrateWithReferences();
   assert.match(text, /## Slice report/, "orchestrate: report section");
-  assert.match(text, /\| Slice \| Files \| RED \| GREEN \| Deviations from plan \| Diff hash \|/, "orchestrate: report columns");
+  assert.match(text, /\| Slice \| Files \| RED \| GREEN \| Deviations from plan \|\n/, "orchestrate: report columns");
   assert.match(text, /exact test summary line/i, "orchestrate: RED and GREEN quote the runner");
 });
 
@@ -448,6 +453,7 @@ const RETIRED_MARKERS = {
   "audit-code": "description: Deep static security audit of a path or the whole workspace. Invoke explicitly.",
   "code-review": "description: Fast, multi-axis technical code review targeting SonarQube quality gates (Bugs, Code Smells), architectural debt, and diff hygiene.",
 };
+const HIGH_RISK_MARKER = "# High-risk slices (`Risk: high`)";
 const LEGACY_SKILL_DIRS = [".claude/skills", ".agents/skills", ".commandcode/skills"];
 const LEGACY_COMMANDS = [".opencode/commands/review.md", ".opencode/commands/audit-code.md"];
 
@@ -512,6 +518,18 @@ test("a skill that reuses a retired name but is not the shipped one is kept", ()
     assert.match(fs.readFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "utf8"), /my own review/);
     assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "audit-code")), "the shipped one is still retired");
   }
+});
+
+test("installers retire the deployed high-risk verification reference", () => {
+  const viaSh = tmpDir();
+  const viaCli = tmpDir();
+  const rel = path.join(".claude", "skills", "orchestrate", "references", "high-risk.md");
+  for (const root of [viaSh, viaCli]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), `${HIGH_RISK_MARKER}\n\nold text\n`);
+  }
+  installBoth(PKG_ROOT, viaSh, viaCli);
+  for (const root of [viaSh, viaCli]) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
 });
 
 test("retiring is idempotent and the core profile retires too", () => {

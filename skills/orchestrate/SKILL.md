@@ -30,11 +30,8 @@ Before editing, forecast the slice's added + deleted lines. Above 400 changed li
 * `git status` shows no unrelated files (earlier slices of this plan are related).
 * Every **Acceptance** item holds; high risk: **Compatibility** tests pass, **Release rollback** still fits the diff.
 
-## High-risk slices (`Risk: high`)
-After the DoD, verify in a fresh context as in `references/high-risk.md`.
-
 ## Stops
-After each `- [x]` continue. The run ends, saying why, at: a failed DoD (Circuit Breaker from `AGENTS.md`, reverting only this slice's files), a `Risk: high` slice awaiting its fresh-context verification, a forecast above 400 changed lines, or precondition 3 (ask for `commit`).
+After each `- [x]` continue. The run ends, saying why, at: a failed DoD (Circuit Breaker from `AGENTS.md`, reverting only this slice's files), a forecast above 400 changed lines, or precondition 3 (ask for `commit`).
 
 ## Slice report
 After each `- [x]`, print one row per slice as in `references/slice-report.md`.

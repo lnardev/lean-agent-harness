@@ -204,7 +204,7 @@ npx lean-agent-harness --global --guard
 <details>
 <summary><b>Memory hooks (opt-in, Claude Code)</b></summary>
 
-`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes unless there is a new commit (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the full profile, and merges into `~/.claude/settings.json` like the guard.
+`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the full profile, and merges into `~/.claude/settings.json` like the guard.
 
 ```bash
 npx lean-agent-harness --global --memory-hook
@@ -261,7 +261,8 @@ Only `SKILL.md` is required.
 * Each `SKILL.md` stays within 3000 bytes, and longer detail moves to `references/`.
 * Workflow skills set `disable-model-invocation: true`. Claude Code, Pi, Cursor and Codex never offer them to the model, so their descriptions cost no tokens until you call them. OpenCode and Copilot ignore the flag and list them, one short line each.
 * The Planner and Orchestrator roles live inside `plan-flow` and `orchestrate`.
-* Slices tagged `Risk: high` are verified and reviewed in a fresh context.
+* Slices tagged `Risk: high` are reviewed in a fresh context.
+* Verification output is trimmed to the summary and failures, and `GLOSSARY.md` is searched instead of read whole, to keep token use low.
 
 ### Memory
 

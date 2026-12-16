@@ -365,13 +365,14 @@ test("work held back by the interval is asked for once the interval passes", () 
   assert.strictEqual(parseBlock(stop(dir, { session_id: "s1" }, "0").stdout).decision, "block");
 });
 
-test("a commit blocks even within the interval", () => {
+test("a commit within the interval does not block, and is asked for once it passes", () => {
   const dir = repo();
   fs.writeFileSync(path.join(dir, "work.txt"), "one");
   stop(dir, { session_id: "s1" }, HOUR);
   git(dir, ["add", "."]);
   git(dir, ["commit", "-q", "-m", "work"]);
-  assert.strictEqual(parseBlock(stop(dir, { session_id: "s1" }, HOUR).stdout).decision, "block");
+  assert.strictEqual(stop(dir, { session_id: "s1" }, HOUR).stdout, "");
+  assert.strictEqual(parseBlock(stop(dir, { session_id: "s1" }, "0").stdout).decision, "block");
 });
 
 test("the first change after a clean baseline is not held back by the interval", () => {
