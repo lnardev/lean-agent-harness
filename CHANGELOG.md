@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- Lower token use: verification runs are trimmed to the summary and failures, RED/GREEN runs only the affected test file, and `GLOSSARY.md` is searched instead of read whole.
+- `review-audit` reviews all four axes in one pass instead of one subagent per axis; a `Risk: high` slice still gets a fresh context.
+- `orchestrate` no longer starts a fresh-context verifier; `references/high-risk.md` is removed and retired from existing installs.
+- `plan-flow` writes `.tasks/current.md` in the user's language.
+- The memory `Stop` hook no longer asks for a summary on every commit: commits wait for the same 30-minute interval as other work.
+
 ### Security
 
 - `memory`: a store that git tracks is now refused instead of warned about. A cloned repository could commit `.memory/memory.db`, `-journal` or `-wal` and make the agent recall entries it wrote, or have SQLite replay a file it supplied. Every command that opens the store (`save`, `search`, `context`, `forget`, `rebuild`; the read commands answer `not in memory` when there is no `memory.db`) stops when git tracks any of them, in any letter case, or when a repository sits at or above the store (or above its parent) and git cannot say. A store outside git, or in an untracked `.memory`, opens as before. If the repository supplied the store, delete `memory.db`, `memory.db-journal` and `memory.db-wal` and also run `git rm --cached --ignore-unmatch` on them: untracking alone leaves its content in the working tree, and deleting alone leaves the store refused. If you committed your own `.memory/`, `git rm --cached -r .memory` is enough; your entries are not touched. The `SessionStart` hook prints nothing and exits non-zero for a refused store.

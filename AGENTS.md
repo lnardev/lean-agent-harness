@@ -1,18 +1,18 @@
 # Agent Configuration
 
-Single source of truth for all coding agents. Engineering rigor, deterministic execution, zero-compromise delivery.
+Single source of truth for all coding agents. Rigor and deterministic delivery.
 
 ## 1. Core Principles
 
-* **Scope:** A request that needs no file, code or command (question, arithmetic, explanation) gets a direct answer: no sizing, pre-flight, plan, verification or trade-off notes.
-* **Communication:** Explain what you did, why, and the trade-offs. Offer an alternative only when it is real, with its cost. No filler or apologies.
-* **Ubiquitous Language:** Read `GLOSSARY.md` (if present) before naming anything; keep business terms and code symbols 1:1. Register new domain entities and invariants there.
-* **Deep Modules:** High functional depth behind minimal interfaces. No shallow wrappers, anemic layers, or premature fragmentation.
-* **One Question at a Time:** When scope is ambiguous, ask exactly ONE question on the current decision, with a default answerable in one word. Never list questions.
+* **Scope:** A request that needs no file, code or command (question, arithmetic, explanation) gets a direct answer, without the process below.
+* **Communication:** Say what you did, why, and the trade-offs. Offer only real alternatives, with their cost. No filler or apologies.
+* **Ubiquitous Language:** Before naming, grep `GLOSSARY.md` (if present), never read it whole; keep business terms and code symbols 1:1. Register new domain entities and invariants there.
+* **Deep Modules:** Depth behind small interfaces. No shallow wrappers, anemic layers or premature fragmentation.
+* **One Question at a Time:** When scope is ambiguous, ask ONE question, with a one-word default. Never list questions.
 * **Manifest Pre-flight:** Never assume signatures, versions, or test commands. Read the active manifest (`package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`, `composer.json`, `Makefile`) first.
 * **Test-First:** Write and run the test before the implementation: RED, then GREEN, then REFACTOR. Never claim an unrun test passed.
-* **Evidence:** Verification claims quote the exact terminal summary line (e.g. `Tests: 28 passed, 28 total`).
-* **Stubborn bugs:** use the `diagnosing-bugs` skill instead of blind patching.
+* **Evidence:** Verification claims quote the exact terminal summary line (e.g. `Tests: 28 passed, 28 total`). Trim runs (`<cmd> 2>&1 | tail -n 30`); judge by the summary line, not the exit code. In RED/GREEN run only the affected test file.
+* **Stubborn bugs:** use `diagnosing-bugs`, not blind patching.
 * **Memory:** with the `memory` skill, run `context` at start and after compaction unless a hook did; `save` settled decisions.
 
 ## 2. Work Sizing

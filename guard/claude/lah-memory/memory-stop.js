@@ -10,7 +10,7 @@
  * mtime of every changed file, ignoring `.memory/` so saving the summary is not new work.
  *
  * Stop fires after every response, so a session is asked at most once per `LAH_MEMORY_INTERVAL_MS`
- * (default 30 minutes) unless HEAD moved: each request costs a full model turn. Work held back by the
+ * (default 30 minutes), commits included: each request costs a full model turn. Work held back by the
  * interval is asked for on the first stop after it passes.
  *
  * State lives outside the repository, in `~/.claude/hooks/lah-memory/state/<sha256 of the git root>.json`
@@ -27,7 +27,7 @@ const path = require("node:path");
 const MAX_SESSIONS = 20;
 const DEFAULT_INTERVAL_MS = 30 * 60 * 1000;
 
-/** @typedef {{ fingerprint: string, head: string, askedAt: number }} SessionState */
+/** @typedef {{ fingerprint: string, askedAt: number }} SessionState */
 const SKILL_SCRIPT = "$HOME/.claude/skills/memory/scripts/mem.js";
 
 const REASON = [
@@ -56,7 +56,7 @@ function interval() {
 
 /**
  * @param {string} root git top level
- * @returns {{ fingerprint: string, head: string, dirty: boolean }}
+ * @returns {{ fingerprint: string, dirty: boolean }}
  */
 function workState(root) {
   let head = "none";
@@ -85,16 +85,16 @@ function workState(root) {
     }
     hash.update(`\0${status}${file}:${stamp}\0${source}`);
   }
-  return { fingerprint: hash.digest("hex"), head, dirty };
+  return { fingerprint: hash.digest("hex"), dirty };
 }
 
 /** @param {unknown} value @returns {SessionState | undefined} a session's state; a bare string is the previous format */
 function sessionState(value) {
-  if (typeof value === "string") return { fingerprint: value, head: "", askedAt: 0 };
+  if (typeof value === "string") return { fingerprint: value, askedAt: 0 };
   if (value === null || typeof value !== "object") return undefined;
-  const { fingerprint, head, askedAt } = /** @type {Record<string, unknown>} */ (value);
-  if (typeof fingerprint !== "string" || typeof head !== "string" || typeof askedAt !== "number") return undefined;
-  return { fingerprint, head, askedAt };
+  const { fingerprint, askedAt } = /** @type {Record<string, unknown>} */ (value);
+  if (typeof fingerprint !== "string" || typeof askedAt !== "number") return undefined;
+  return { fingerprint, askedAt };
 }
 
 /** @param {string} file @returns {Record<string, unknown>} */
@@ -132,20 +132,20 @@ function decide(raw) {
   const dir = stateDir();
   const file = path.join(dir, `${crypto.createHash("sha256").update(root).digest("hex")}.json`);
   const state = readState(file);
-  const { fingerprint, head, dirty } = workState(root);
+  const { fingerprint, dirty } = workState(root);
   const previous = sessionState(state[sessionId]);
   const now = Date.now();
 
   let ask = dirty;
   if (previous !== undefined) {
     if (previous.fingerprint === fingerprint) return undefined;
-    ask = previous.head !== head || now - previous.askedAt >= interval();
+    ask = now - previous.askedAt >= interval();
     // held back: keep the last request so the work is asked for once the interval passes
     if (!ask) return undefined;
   }
   delete state[sessionId];
   /** @type {SessionState} */
-  const next = { fingerprint, head, askedAt: ask ? now : 0 };
+  const next = { fingerprint, askedAt: ask ? now : 0 };
   writeState(dir, file, { ...state, [sessionId]: next });
   return ask ? JSON.stringify({ decision: "block", reason: REASON }) : undefined;
 }

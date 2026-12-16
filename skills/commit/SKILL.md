@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # commit
 
-1. **Gates:** run the typecheck/lint/test scripts declared in the active manifest (`package.json`, `go.mod`, `Makefile`, ...). Require 0 errors and 0 new warnings; quote the summary line.
+1. **Gates:** run the typecheck/lint/test scripts declared in the active manifest (`package.json`, `go.mod`, `Makefile`, ...). Run them trimmed (`AGENTS.md` § Evidence). Require 0 errors and 0 new warnings; quote the summary line.
 2. **Guard:** no secrets (`.env*`, `*.pem`, `*.key`) staged; no debug residue in the diff.
 3. **Budget:** check `git diff --cached --stat`. Above 400 changed lines, split the unit or report the overage (rule: `orchestrate` § Change budget).
 4. **Stage** only this task's files with `git add <files>`; never `git add .`. Then run `git diff --cached --check` and stop on conflict markers or whitespace errors.

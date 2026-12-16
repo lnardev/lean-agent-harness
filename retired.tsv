@@ -8,3 +8,4 @@ skills/audit-code	description: Deep static security audit of a path or the whole
 skills/code-review	description: Fast, multi-axis technical code review targeting SonarQube quality gates (Bugs, Code Smells), architectural debt, and diff hygiene.
 adapters/opencode/commands/review.md	description: Risk-based audit of uncommitted changes against quality gates before committing. Invoke explicitly.
 adapters/opencode/commands/audit-code.md	description: Deep static security audit of a path or the whole workspace. Invoke explicitly.
+skills/orchestrate/references/high-risk.md	# High-risk slices (`Risk: high`)
