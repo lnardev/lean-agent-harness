@@ -1168,3 +1168,82 @@ test("a store inside the .git directory opens: git cannot track a file there", (
   const res = mem(path.join(root, ".git", "memory"), ["save", "auth-token-expiry", "--evidence", "x"], "dato", root);
   assert.strictEqual(res.status, 0, res.stderr);
 });
+
+const POSIX_SKIP = SKIP || (process.platform === "win32" ? "needs a POSIX shell shim" : false);
+const PERMISSIONS_SKIP = SKIP || (process.platform === "win32" || process.getuid?.() === 0 ? "file permissions are not enforced" : false);
+
+for (const [size, shown] of [
+  [64 * 1024, true],
+  [64 * 1024 + 1, false],
+]) {
+  test(`a plan of ${size} bytes is ${shown ? "read" : "reported as too large"} and the entries stay`, { skip: SKIP }, () => {
+    const repo = repoWithEntry();
+    const item = "- [ ] bounded\n";
+    repo.write(".tasks/current.md", `${item}${"y".repeat(size - item.length)}`);
+    const out = contextOf(repo.root);
+    assert.match(out, shown ? /^ {2}- \[ \] bounded$/m : /^pending tasks: not shown, \.tasks\/current\.md is larger than 64 KiB$/m);
+    assert.match(out, /^build-flags \|/m);
+  });
+}
+
+for (const [name, target] of [
+  ["plan", ".tasks/current.md"],
+  [".tasks directory", ".tasks"],
+]) {
+  test(`an unreadable ${name} keeps the entries and says the tasks are unknown`, { skip: PERMISSIONS_SKIP }, () => {
+    const repo = repoWithEntry();
+    repo.write(".tasks/current.md", "- [ ] hidden\n");
+    const locked = path.join(repo.root, target);
+    const mode = fs.statSync(locked).mode;
+    fs.chmodSync(locked, 0);
+    try {
+      const out = contextOf(repo.root);
+      assert.match(out, /^pending tasks: unknown$/m);
+      assert.match(out, /^build-flags \|/m);
+    } finally {
+      fs.chmodSync(locked, mode);
+    }
+  });
+}
+
+test("bidirectional and invisible characters of repository text are replaced", { skip: SKIP }, () => {
+  const repo = repoWithEntry();
+  const invisible = ["​", "‏", "‪", "‮", "⁦", "⁩"];
+  repo.write(".tasks/current.md", `- [ ] a${invisible.join("b")}c\n`);
+  assert.match(contextOf(repo.root), /^ {2}- \[ \] a\?b\?b\?b\?b\?b\?c$/m);
+});
+
+test("context lists a submodule whose commit moved", { skip: SKIP }, () => {
+  const repo = repoWithEntry();
+  const inner = new Repo();
+  repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.root, "lib");
+  repo.git("commit", "-q", "-m", "submodule");
+  repo.git("-C", "lib", "commit", "-q", "--allow-empty", "-m", "moved");
+  assert.match(contextOf(repo.root), /^changed files: 1\n {2} M lib$/m);
+});
+
+test("slow history lookups share one time budget and never cost the facts", { skip: POSIX_SKIP }, () => {
+  const repo = new Repo();
+  const keys = ["auth-one", "auth-two", "auth-three", "auth-four", "auth-five", "auth-six"];
+  for (const key of keys) {
+    repo.commit(`${key}.txt`);
+    saveIn(repo.root, key, "nota");
+  }
+  repo.commit("last.txt");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const shimDir = tmpDir();
+  fs.writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\ncase " $* " in *" rev-list "*) sleep 1.5;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  const started = Date.now();
+  const res = contextWithGitEnv(repo.root, { PATH: `${shimDir}${path.delimiter}${process.env.PATH}` });
+  const elapsed = Date.now() - started;
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^repo: branch main @ /m);
+  for (const key of keys) assert.match(res.stdout, new RegExp(`^${key} \\|`, "m"));
+  assert.ok(elapsed < 7000, `six lookups of 1.5 s took ${elapsed} ms`);
+});
+
+test("search marks a cut line too", () => {
+  const dir = storeDir();
+  assert.strictEqual(mem(dir, ["save", "build-flags", "--evidence", "x"], "uno\ndos").status, 0);
+  assert.match(mem(dir, ["search", "uno"]).stdout, /\| uno…$/m);
+});

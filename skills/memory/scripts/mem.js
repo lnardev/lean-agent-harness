@@ -32,6 +32,8 @@ const NOT_IN_MEMORY = "not in memory";
 /** SQLite ends a journal with this when it names a super-journal, a file it deletes after playback. */
 const JOURNAL_MAGIC = Buffer.from("d9d505f920a163d7", "hex");
 const GIT_TIMEOUT_MS = 2000;
+/** Shared by every git call that only informs the output, so a slow repository cannot stall a session start. */
+const GIT_BUDGET_MS = 4000;
 /** The files SQLite reads or replays when it opens the store. */
 const STORE_FILES = ["memory.db", "memory.db-journal", "memory.db-wal"];
 /** Any tracked file of any directory that could be one of STORE_FILES, however the index spells its path. */
@@ -54,8 +56,10 @@ const FACTS_FILES = 10;
 const FACTS_TASKS = 8;
 const FACTS_LINE_LENGTH = 200;
 const FACTS_NAME_LENGTH = 100;
+const TOO_LARGE = Symbol("too large");
 const PENDING_ITEM = /^\s*- \[ \] /;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+/** Control characters and line separators, plus the invisible and bidirectional ones that can disguise a line. */
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
 const EXCLUDED_DIRECTORIES = /(^|\/)\.(memory|tasks)\//;
 
 /** Obvious secret shapes; best effort, not a guarantee. */
@@ -458,22 +462,34 @@ function entryByKey(db, key) {
   return /** @type {Entry | undefined} */ (db.prepare("select * from entries where topic_key = ?").get(key));
 }
 
+/** @type {number | undefined} when the informative git calls of this run must have finished */
+let gitDeadline;
+
+/** @returns {number} milliseconds the next informative git call may take, 0 when the budget is spent */
+function budgetedTimeout() {
+  gitDeadline ??= Date.now() + GIT_BUDGET_MS;
+  return Math.max(0, Math.min(GIT_TIMEOUT_MS, gitDeadline - Date.now()));
+}
+
 /**
  * Runs git without letting repository configuration execute a program or take a lock. A missing object is never
  * fetched: in a partial clone that fetch runs the programs the repository configures (ssh command, upload-pack).
  * A bare repository is never discovered: committed files can pose as one and answer with an empty index.
  * @param {string} cwd @param {string[]} args
  * @param {NodeJS.ProcessEnv} [config] the store queries pass none: the system configuration is the machine's, and may
- * be what marks the repository as safe
- * @returns {string | undefined} stdout, undefined when git fails or is absent
+ * be what marks the repository as safe. They also stay outside the shared time budget, which must not refuse a store
+ * @returns {string | undefined} stdout, undefined when git fails, is absent or the budget is spent
  */
 function gitOutput(cwd, args, config = REPOSITORY_ONLY_CONFIG) {
+  const timeout = config === REPOSITORY_ONLY_CONFIG ? budgetedTimeout() : GIT_TIMEOUT_MS;
+  // to execFileSync a timeout of 0 means none
+  if (timeout === 0) return undefined;
   try {
     return execFileSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", ...args], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_TIMEOUT_MS,
+      timeout,
       env: { ...process.env, ...PATHSPEC_DEFAULTS, ...config, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
     });
   } catch {
@@ -610,7 +626,7 @@ function changedFacts(root) {
   const config = gitOutput(root, ["config", "--list", "--show-scope", "--name-only", "-z"]);
   if (config === undefined) return ["changed files: unknown"];
   if (definesFilter(config)) return ["changed files: not listed (this repository configures filter programs)"];
-  const status = gitOutput(root, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=all"]);
+  const status = gitOutput(root, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty"]);
   if (status === undefined) return ["changed files: unknown"];
   const entries = changedEntries(status);
   const total = entries.length > FACTS_FILES ? `${entries.length} (first ${FACTS_FILES})` : `${entries.length}`;
@@ -618,7 +634,7 @@ function changedFacts(root) {
 }
 
 /**
- * @param {string} root @returns {string | undefined} the plan, only as a small regular file reached without symlinks
+ * @param {string} root @returns {string | typeof TOO_LARGE | undefined} the plan, only as a small regular file reached without symlinks
  * under its exact names (a file system may also open `.TASKS` or a name with U+017F as `.tasks`)
  */
 function readTasks(root) {
@@ -626,7 +642,8 @@ function readTasks(root) {
   const directory = path.dirname(file);
   if (!fs.readdirSync(root).includes(path.basename(directory)) || !lstatOrUndefined(directory)?.isDirectory()) return undefined;
   const stats = lstatOrUndefined(file);
-  if (!fs.readdirSync(directory).includes(path.basename(file)) || !stats?.isFile() || stats.size > MAX_BODY_BYTES) return undefined;
+  if (!fs.readdirSync(directory).includes(path.basename(file)) || !stats?.isFile()) return undefined;
+  if (stats.size > MAX_BODY_BYTES) return TOO_LARGE;
   return fs.readFileSync(file, "utf8");
 }
 
@@ -636,11 +653,23 @@ function taskFacts(root) {
   // the whole directory, so a submodule counts; icase, so does a tracked `.TASKS` on a case-insensitive file system
   const tracked = gitOutput(root, ["ls-files", "--", `:(icase)${path.dirname(TASKS_FILE)}`]);
   if (tracked !== "") return [`pending tasks: not shown, ${TASKS_FILE} is tracked by git or git cannot tell`];
-  const items = (readTasks(root) ?? "").split("\n").filter((line) => PENDING_ITEM.test(line));
+  const plan = readTasks(root);
+  if (plan === TOO_LARGE) return [`pending tasks: not shown, ${TASKS_FILE} is larger than ${MAX_BODY_BYTES / 1024} KiB`];
+  const items = (plan ?? "").split("\n").filter((line) => PENDING_ITEM.test(line));
   if (items.length === 0) return [];
   const total = items.length > FACTS_TASKS ? `${items.length} (first ${FACTS_TASKS})` : `${items.length}`;
   const shown = items.slice(0, FACTS_TASKS).map((item) => (looksSecret(item) ? "- [ ] [hidden: looks like a secret]" : printable(item.trim())));
   return [`pending tasks in ${TASKS_FILE}: ${total}`, ...shown.map((item) => `  ${item}`)];
+}
+
+/** @param {string} root @returns {string[]} the task facts; a plan the file system will not give up costs no entry */
+function readableTaskFacts(root) {
+  try {
+    return taskFacts(root);
+  } catch (error) {
+    if (typeof (/** @type {NodeJS.ErrnoException} */ (error).code) !== "string") throw error;
+    return ["pending tasks: unknown"];
+  }
 }
 
 /**
@@ -658,7 +687,7 @@ function projectRoot() {
 function liveFacts() {
   const root = projectRoot();
   if (root === undefined) return [];
-  return [FACTS_HEADER, headFact(root), ...changedFacts(root), ...taskFacts(root), FACTS_FOOTER];
+  return [FACTS_HEADER, headFact(root), ...changedFacts(root), ...readableTaskFacts(root), FACTS_FOOTER];
 }
 
 function context() {
@@ -672,6 +701,8 @@ function context() {
         .all(...PINNED_KEYS, CONTEXT_RECENT)
     ).filter(hasValidKey);
     const head = headCommit();
+    // the facts go first: the history lookups of the anchors must not spend their time budget
+    const facts = liveFacts();
     const lines = [
       ...pinned.map((entry) => pinnedBlock(entry, anchorOf(db, entry, head))),
       ...recent.map((entry) => summaryLine(entry, anchorOf(db, entry, head))),
@@ -680,7 +711,7 @@ function context() {
       out(NOT_IN_MEMORY);
       return;
     }
-    out([VERIFY_NOTICE, ...liveFacts(), ...lines].join("\n"));
+    out([VERIFY_NOTICE, ...facts, ...lines].join("\n"));
   });
 }
 

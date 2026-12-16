@@ -11,6 +11,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 - `memory`: the tracked-store check also compares files by identity, so an index that spells a parent directory in another letter case no longer hides a supplied store on a case-insensitive file system. The `GIT_*_PATHSPECS` variables no longer change what the check finds, and `safe.directory` set in the system git configuration is honored.
 - `memory`: a `memory.db` whose schema holds anything `mem.js` does not create (view, trigger, index, constraint, conflict clause, generated column, extra or altered table) is now refused by every command that opens it, before any entry is read. A supplied one could loop, rewrite entries or exhaust memory. A database made by `mem.js` opens as before; one you altered by hand, even with a plain index, is refused.
 
+### Fixed
+
+- `memory`: `context` no longer loses the entries, or stays silent about the tasks, when `.tasks/current.md` is larger than 64 KiB (it says so) or cannot be read (`pending tasks: unknown`). Invisible and bidirectional characters in repository text are replaced. A submodule whose commit moved is listed as changed. The git calls that only inform the output share a 4 s budget.
+
 ## [3.8.0] - 2026-12-15
 
 ### Security
