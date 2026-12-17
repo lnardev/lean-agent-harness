@@ -112,6 +112,13 @@
             <p class="gate">You do the merge</p>
           </li>
         </ol>
+        <h3 class="group">A model per stage</h3>
+        <p class="intro">Each stage runs with your session model. Give one its own, for Claude Code, OpenCode or CommandCode:</p>
+        <div class="command">
+          <pre data-copy><code>npx lean-agent-harness models set review-audit opus</code></pre>
+        </div>
+        <p class="note">The stages are <code>plan-flow</code>, <code>orchestrate</code>, <code>review-audit</code>, <code>commit</code> and <code>pull-request</code>. An alias such as <code>opus</code> follows the newest version; a full id such as <code>claude-opus-5-5</code> stays on that one. <code>models</code> alone lists the choices and <code>models unset &lt;stage&gt;</code> goes back to the session model. Add <code>--tool opencode</code> or <code>--tool commandcode</code> for those tools.</p>
+        <p class="note">The choice lives in <code>~/.config/lah/models.json</code> and applies to <code>--global</code> installs, which write it again on every run. In Claude Code the model lasts the turn that starts with <code>/&lt;stage&gt;</code>. Codex and Pi have no per-skill model. <a href="https://github.com/lnardev/lean-agent-harness#model-per-stage">Details in the README</a>.</p>
       </div>
     </section>
 

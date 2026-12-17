@@ -21,6 +21,7 @@ const path = require("path");
 const { version } = require("../package.json");
 const { mergeHook } = require("../guard/claude/merge-settings.js");
 const { mergePermission } = require("../guard/opencode/merge-permission.js");
+const { runModels, applyModels } = require("./models.js");
 
 const PKG_ROOT = path.resolve(__dirname, "..");
 
@@ -338,10 +339,12 @@ function deployLocal(profile = "full") {
 function deployGlobal(profile = "full", guard = false, memoryHook = false) {
   const home = process.env.LAH_FAKE_HOME || os.homedir();
   console.log(`\nModo: ${c.bold}Global${c.reset} (${c.dim}${home}${c.reset})`);
-  return deployAll(
+  const result = deployAll(
     [...TARGETS.global(home), ...(guard ? TARGETS["global-guard"](home) : []), ...(memoryHook ? TARGETS["global-memory"](home) : [])],
     profile,
   );
+  if (!applyModels(home)) result.failed++;
+  return result;
 }
 
 const HELP = `Lean Agent Harness v${version}
@@ -351,6 +354,7 @@ Uso:
   npx lean-agent-harness            Instalar en el proyecto actual (local)
   npx lean-agent-harness --global   Instalar en el home del usuario (~/.claude, ...)
   lean | lah                        Alias si se instaló globalmente
+  lah models                        Ver o fijar el modelo de cada fase (lah models set <fase> <modelo>)
 
 Flags:
   -l, --local     Desplegar en el proyecto actual (comportamiento por defecto)
@@ -376,6 +380,8 @@ function main(argv) {
     console.log(version);
     return 0;
   }
+
+  if (argv[0] === "models") return runModels(argv.slice(1), process.env.LAH_FAKE_HOME || os.homedir());
 
   let profile = "full";
   const rest = [...argv];

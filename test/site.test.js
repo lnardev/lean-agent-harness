@@ -228,3 +228,13 @@ test("a denied clipboard asks to select and copy, and no clipboard adds no butto
   assert.strictEqual(denied.buttons[0].textContent, "Select and copy");
   assert.deepStrictEqual(runScript(undefined).buttons, []);
 });
+
+test("the site and the README show how to set a model per stage", () => {
+  assert.ok(page().includes("<pre data-copy><code>npx lean-agent-harness models set review-audit opus</code></pre>"));
+  assert.ok(page().includes('<a href="#workflow">'), "the header still links to the workflow");
+  assert.match(visibleText(), /A model per stage/);
+  assert.match(visibleText(), /Codex and Pi have no per-skill model/);
+  for (const tool of ["Claude Code", "OpenCode", "CommandCode"]) assert.match(visibleText().split("A model per stage")[1] ?? "", new RegExp(tool));
+  for (const command of ["lah models set", "lah models unset"]) assert.ok(read("README.md").includes(command), command);
+  assert.match(read("README.md"), /^## Model per stage$/m);
+});

@@ -45,6 +45,31 @@ After `commit`, ask for a pull request (for example "create the PR"). The `pull-
 
 </details>
 
+## Model per stage
+
+Every stage runs with the model of your session. To give a stage its own model, use `lah models` (or `npx lean-agent-harness models`):
+
+```bash
+lah models set plan-flow opus
+lah models set review-audit claude-opus-5-5
+lah models set commit anthropic/claude-haiku-5-5 --tool opencode
+lah models                       # what each stage uses
+lah models unset commit --tool opencode
+```
+
+The stages are `plan-flow`, `orchestrate`, `review-audit`, `commit` and `pull-request`. `--tool` is `claude` (the default), `opencode` or `commandcode`. A stage you never set keeps the session model.
+
+An alias such as `opus` follows the model the tool maps it to. A full id such as `claude-opus-5-5` stays on that version. OpenCode wants `provider/model`.
+
+The choice is saved in `~/.config/lah/models.json` and written as the `model:` line of the deployed skill or command. Each `--global` install writes it again. Project installs ignore it, so your preferences never land in a repository.
+
+| Tool | Per-stage model | Notes |
+| :--- | :--- | :--- |
+| Claude Code | Yes | Per its docs the model lasts one turn: the one that starts with `/<stage>`. A reply you give while the stage asks a question, and a `pull-request` that Claude starts from your words, use the session model. |
+| OpenCode | Yes | Set in the command stub. |
+| CommandCode | Not verified | Its docs list a `model` field and do not say how it behaves. |
+| Codex, Pi | No | Skills have no model field. Choose it per session, for example `codex --profile <name>`. |
+
 ## Quick start
 
 Requires Node.js 24 or later for `npx` and `--guard` (24.22.2 or the latest 24.x recommended). Older versions are past or near end of life and get an `EBADENGINE` warning.
