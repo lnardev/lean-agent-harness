@@ -12,6 +12,12 @@ const CLI = path.join(__dirname, "..", "bin", "cli.js");
 const SKILL = "---\nname: commit\ndescription: Commits.\ndisable-model-invocation: true\n---\n\n# commit\n\nmodel: body text stays\n";
 const WITH_OPUS = "---\nname: commit\ndescription: Commits.\ndisable-model-invocation: true\nmodel: opus\n---\n\n# commit\n\nmodel: body text stays\n";
 
+const FILES = {
+  claude: (stage) => path.join(".claude", "skills", stage, "SKILL.md"),
+  opencode: (stage) => path.join(".config", "opencode", "commands", `${stage}.md`),
+  commandcode: (stage) => path.join(".commandcode", "skills", stage, "SKILL.md"),
+};
+
 const DESTINATIONS = {
   claude: [".claude", "skills", "commit", "SKILL.md"],
   opencode: [".config", "opencode", "commands", "commit.md"],
@@ -177,3 +183,120 @@ for (const linked of ["file", "directory"]) {
     assert.strictEqual(fs.readFileSync(outside, "utf8"), SKILL);
   });
 }
+
+const PKG_ROOT = path.join(__dirname, "..");
+const STAGES = ["plan-flow", "orchestrate", "review-audit", "commit", "pull-request"];
+
+/** @param {string} root @returns {Record<string, string>} every file under root, by relative path */
+function tree(root) {
+  const files = {};
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else files[path.relative(root, full)] = fs.readFileSync(full, "utf8");
+    }
+  })(root);
+  return files;
+}
+
+/** @param {string} home */
+function installWithCli(home) {
+  return spawnSync(process.execPath, [CLI, "--global"], { cwd: home, env: { ...process.env, LAH_FAKE_HOME: home }, encoding: "utf8" });
+}
+
+/** @param {string} home @param {NodeJS.ProcessEnv} [env] */
+function installWithSh(home, env = {}) {
+  return spawnSync("/bin/bash", [path.join(PKG_ROOT, "install.sh"), "--global", "--all"], {
+    cwd: home,
+    env: { ...process.env, HOME: home, LAH_SOURCE: PKG_ROOT, ...env },
+    encoding: "utf8",
+  });
+}
+
+/** @param {string} text @returns {number} */
+function modelLines(text) {
+  return text.split("\n").filter((line) => /^model:/.test(line)).length;
+}
+
+/** @param {string} home */
+function configure(home) {
+  models(home, "set", "review-audit", "opus");
+  models(home, "set", "commit", "anthropic/claude-haiku-5-5", "--tool", "opencode");
+  models(home, "set", "plan-flow", "sonnet", "--tool", "commandcode");
+}
+
+const INSTALLERS = { "bin/cli.js": installWithCli, "install.sh": installWithSh };
+
+for (const [name, install] of Object.entries(INSTALLERS)) {
+  test(`${name} keeps the configured models on every install`, () => {
+    const home = newHome();
+    configure(home);
+    for (const round of [1, 2]) {
+      const result = install(home);
+      assert.strictEqual(result.status, 0, `${round}: ${result.stderr}`);
+      const claude = fs.readFileSync(path.join(home, FILES.claude("review-audit")), "utf8");
+      const opencode = fs.readFileSync(path.join(home, FILES.opencode("commit")), "utf8");
+      const commandcode = fs.readFileSync(path.join(home, FILES.commandcode("plan-flow")), "utf8");
+      assert.match(claude, /^model: opus$/m);
+      assert.match(opencode, /^model: anthropic\/claude-haiku-5-5$/m);
+      assert.match(commandcode, /^model: sonnet$/m);
+      for (const text of [claude, opencode, commandcode]) assert.strictEqual(modelLines(text), 1, `${round}`);
+    }
+  });
+
+  test(`${name} without models.json writes no model line`, () => {
+    const home = newHome();
+    assert.strictEqual(install(home).status, 0);
+    const all = tree(home);
+    for (const stage of STAGES) {
+      for (const tool of Object.keys(DESTINATIONS)) {
+        const text = all[FILES[tool](stage)];
+        if (text !== undefined) assert.strictEqual(modelLines(text), 0, `${tool} ${stage}`);
+      }
+    }
+  });
+
+  test(`${name} installs everything and exits 1 when models.json is corrupt`, () => {
+    const home = newHome();
+    put(home, [".config", "lah", "models.json"], "{not json");
+    const result = install(home);
+    assert.strictEqual(result.status, 1);
+    assert.match(result.stderr, /models\.json/);
+    assert.ok(fs.existsSync(path.join(home, FILES.claude("commit"))), "the skills are still deployed");
+  });
+}
+
+test("installer parity: both installers deploy identical trees with models configured", () => {
+  const viaCli = newHome();
+  const viaSh = newHome();
+  configure(viaCli);
+  configure(viaSh);
+  assert.strictEqual(installWithCli(viaCli).status, 0);
+  assert.strictEqual(installWithSh(viaSh).status, 0);
+  assert.deepStrictEqual(tree(viaSh), tree(viaCli));
+});
+
+test("a project install ignores the models of the user", () => {
+  const home = newHome();
+  const project = newHome();
+  configure(home);
+  const result = spawnSync(process.execPath, [CLI, "--local"], {
+    cwd: project,
+    env: { ...process.env, LAH_FAKE_HOME: home, LAH_FAKE_CWD: project },
+    encoding: "utf8",
+  });
+  assert.strictEqual(result.status, 0, result.stderr);
+  for (const text of Object.values(tree(project))) assert.strictEqual(modelLines(text), 0);
+});
+
+test("install.sh without node installs, says the models were not applied and exits 0", (t) => {
+  const bare = spawnSync("/bin/sh", ["-c", "command -v node"], { env: { PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  if (bare.status === 0) return t.skip("node is in /usr/bin or /bin");
+  const home = newHome();
+  configure(home);
+  const result = installWithSh(home, { PATH: "/usr/bin:/bin" });
+  assert.strictEqual(result.status, 0, result.stderr);
+  assert.match(result.stderr, /models\.json.*node/);
+  assert.strictEqual(modelLines(fs.readFileSync(path.join(home, FILES.claude("review-audit")), "utf8")), 0);
+});

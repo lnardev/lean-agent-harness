@@ -21,7 +21,7 @@ const path = require("path");
 const { version } = require("../package.json");
 const { mergeHook } = require("../guard/claude/merge-settings.js");
 const { mergePermission } = require("../guard/opencode/merge-permission.js");
-const { runModels } = require("./models.js");
+const { runModels, applyModels } = require("./models.js");
 
 const PKG_ROOT = path.resolve(__dirname, "..");
 
@@ -339,10 +339,12 @@ function deployLocal(profile = "full") {
 function deployGlobal(profile = "full", guard = false, memoryHook = false) {
   const home = process.env.LAH_FAKE_HOME || os.homedir();
   console.log(`\nModo: ${c.bold}Global${c.reset} (${c.dim}${home}${c.reset})`);
-  return deployAll(
+  const result = deployAll(
     [...TARGETS.global(home), ...(guard ? TARGETS["global-guard"](home) : []), ...(memoryHook ? TARGETS["global-memory"](home) : [])],
     profile,
   );
+  if (!applyModels(home)) result.failed++;
+  return result;
 }
 
 const HELP = `Lean Agent Harness v${version}

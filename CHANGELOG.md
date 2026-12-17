@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `lah models` sets the model of each workflow stage (`plan-flow`, `orchestrate`, `review-audit`, `commit`, `pull-request`) for Claude Code, OpenCode and CommandCode. The choice is stored in `~/.config/lah/models.json` and written as the `model:` line of the deployed copy; `--global` installs, with `bin/cli.js` and `install.sh`, write it again. A stage with no entry keeps the session model. Codex and Pi have no per-skill model and are refused.
+
 ## [3.9.0] - 2026-12-15
 
 ### Changed

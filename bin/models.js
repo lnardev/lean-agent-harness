@@ -98,6 +98,37 @@ function writeModel(home, tool, stage, model) {
   return "written";
 }
 
+/** @param {string} home */
+function configPath(home) {
+  return path.join(home, ".config", "lah", "models.json");
+}
+
+/**
+ * Write the configured models into the deployed copies. Run after every global install, because the
+ * install overwrites each copy with the package's, which carries no model line. A stage that is not
+ * deployed is skipped; a corrupt config is reported and nothing is written.
+ *
+ * @param {string} home
+ * @returns {boolean} false when models.json could not be read
+ */
+function applyModels(home) {
+  try {
+    const config = readConfig(configPath(home));
+    let applied = 0;
+    for (const tool of TOOLS) {
+      for (const stage of STAGES) {
+        const model = config[tool]?.[stage];
+        if (model !== undefined && writeModel(home, tool, stage, model) === "written") applied++;
+      }
+    }
+    if (applied > 0) console.log(`  ✔ modelos por fase: ${applied}`);
+    return true;
+  } catch (err) {
+    console.error(err.message);
+    return false;
+  }
+}
+
 /** @param {Config} config */
 function list(config) {
   for (const tool of TOOLS) {
@@ -127,7 +158,7 @@ function runModels(argv, home) {
     args.splice(at, 2);
   }
   const [action = "list", stage, model, ...extra] = args;
-  const file = path.join(home, ".config", "lah", "models.json");
+  const file = configPath(home);
 
   try {
     if (action === "list" && args.length <= 1) {
@@ -160,4 +191,9 @@ function runModels(argv, home) {
   }
 }
 
-module.exports = { runModels };
+if (require.main === module) {
+  const [action, home] = process.argv.slice(2);
+  process.exit(action === "apply" && home && applyModels(home) ? 0 : 1);
+}
+
+module.exports = { runModels, applyModels };

@@ -377,4 +377,15 @@ while IFS="$TAB" read -r scope tgt kind src dest mode; do
   case " $DEPLOYED " in *" $tgt "*) ;; *) DEPLOYED="$DEPLOYED $tgt"; echo -e "  ${GREEN}✔${NC} $tgt" ;; esac
 done < "$MANIFEST"
 
+# 6. Models per stage (~/.config/lah/models.json): the copy above overwrote each model line, so write them back
+MODELS_FAILED=false
+if [ "$TARGET_MODE" = "global" ] && [ -f "$BASE_DIR/.config/lah/models.json" ]; then
+  if command -v node >/dev/null 2>&1; then
+    node "$SRC/bin/models.js" apply "$BASE_DIR" || MODELS_FAILED=true
+  else
+    echo "Los modelos de ~/.config/lah/models.json no se aplicaron: falta node." >&2
+  fi
+fi
+
 echo -e "\n${GREEN}${BOLD}Listo.${NC} Despliegue completado con éxito.\n"
+[ "$MODELS_FAILED" = false ] || exit 1
