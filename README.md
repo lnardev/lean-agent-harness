@@ -72,21 +72,21 @@ The choice is saved in `~/.config/lah/models.json` and written as the `model:` l
 
 ## Quick start
 
-Requires Node.js 24 or later for `npx` and `--guard` (24.22.2 or the latest 24.x recommended). Older versions are past or near end of life and get an `EBADENGINE` warning.
+Requires Node.js 24 or later, with `npx` or with `curl` (24.22.2 or the latest 24.x recommended). Older versions are past or near end of life and get an `EBADENGINE` warning.
 
 ```bash
 npx lean-agent-harness            # into the current project
 npx lean-agent-harness --global   # into your home directory
 ```
 
-Without Node.js:
+With `curl`, which downloads the package and runs the same CLI:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lnardev/lean-agent-harness/main/install.sh | bash
 curl -fsSL https://raw.githubusercontent.com/lnardev/lean-agent-harness/main/install.sh | bash -s -- --global --auto
 ```
 
-A project install writes `AGENTS.md`, `CLAUDE.md` (imports `@AGENTS.md`) and, only if missing, `GLOSSARY.md` at the root, plus the skill folders listed below. `.agents/skills` is read natively by Pi, OpenCode, Codex, Copilot and Cursor; Claude Code reads `.claude/skills`. Every destination is a row in `manifest.tsv`, which both installers read.
+A project install writes `AGENTS.md`, `CLAUDE.md` (imports `@AGENTS.md`) and, only if missing, `GLOSSARY.md` at the root, plus the skill folders listed below. `.agents/skills` is read natively by Pi, OpenCode, Codex, Copilot and Cursor; Claude Code reads `.claude/skills`. Every destination is a row in `manifest.tsv`.
 
 ### Your tool
 
@@ -181,7 +181,7 @@ CommandCode has no guard.
 <details>
 <summary><b>Existing files and installer flags</b></summary>
 
-`install.sh` accepts `--global`, `--local`, `--all`, `--auto`, `--guard`, `--memory-hook` and `--profile core|full` (`npx` takes the same flags except `--all` and `--auto`). It auto-detects existing environments and never blocks without a TTY. An existing `AGENTS.md`/`CLAUDE.md` that differs is never lost: the original is saved as `.bak` (then `.bak.1`, `.bak.2`, ...), and its rules are merged into the deployed file under a `## Project Rules` section delimited by `lah:project-rules` comments, so they stay in the agent's context. Reinstalls change nothing over a merged file; upgrades replace only the harness part and keep the section. A file the harness itself deployed (the `lean-agent-harness` marker, the 1.x `Single source of truth` line or the 1.x `# Claude Code Project Configuration` heading) is replaced without absorbing the old harness text. An existing `GLOSSARY.md` is never touched; a missing one is seeded from `templates/GLOSSARY.md`.
+`npx` and `install.sh` take the same flags: `--global`, `--local`, `--all`, `--auto`, `--guard`, `--memory-hook` and `--profile core|full`. `--auto` installs only for the tools whose folders exist, or for all of them when none does; `--all` installs for all of them. `npx` defaults to a project install with `--all`, and `install.sh` to `--global --auto`; with `--guard` or `--memory-hook` it adds no scope, so pass `--global`. Neither asks questions. An existing `AGENTS.md`/`CLAUDE.md` that differs is never lost: the original is saved as `.bak` (then `.bak.1`, `.bak.2`, ...), and its rules are merged into the deployed file under a `## Project Rules` section delimited by `lah:project-rules` comments, so they stay in the agent's context. Reinstalls change nothing over a merged file; upgrades replace only the harness part and keep the section. A file the harness itself deployed (the `lean-agent-harness` marker, the 1.x `Single source of truth` line or the 1.x `# Claude Code Project Configuration` heading) is replaced without absorbing the old harness text. An existing `GLOSSARY.md` is never touched; a missing one is seeded from `templates/GLOSSARY.md`.
 
 </details>
 
@@ -218,7 +218,7 @@ Secret files are `.env`, `.env.*` (except `.env.example`), `*.pem`, `*.key`, `*.
 
 `rm -r`, `find -delete`, `dropdb`, `git reset --hard`, pushes that force, delete or mirror (`--force`, `--force-with-lease`, `--delete`, `--mirror`, `+branch`, `:branch`), `git clean -f`, `git branch -D` (or `--delete --force`), `git checkout` or `git switch` with `-f`, `git checkout .`, `git restore .`, `git stash drop` or `clear` and `sudo` ask first. The Claude Code and Pi guards also ask when a command names `psql`, `mysql`, `mariadb` or `sqlite3` and says `DELETE`, `DROP` or `TRUNCATE` anywhere, unless each is a plain `DELETE FROM table WHERE column = value` (`=` only: `id > 0` deletes every row) or the command only prints text; SQL read from a file is not seen. They see these behind wrappers such as `env` or `xargs`, `find -exec`, `bash -c`, `$(...)` and `git -C`, and let quoted text through only when the command is plain words and quotes running `echo`, `grep`, `cat`, `head`, `tail`, `wc`, `ls` or `git commit`. Commands are matched by listed spellings, so variants such as `rm --rec x`, `git restore '*'` or `docker exec db psql` are not seen. OpenCode and Codex get only the rules their patterns can express (no SQL, no `git restore`), and Codex matches command prefixes only.
 
-Best effort, not a sandbox: commands built through an interpreter (`python -c`) are not seen, and a `Grep` aimed at a whole directory can still reach a secret file inside it. The OpenCode rules follow its documented permission format but have not been run against a live OpenCode. Cursor, Copilot and CommandCode have no guard. `install.sh --guard` needs `node`.
+Best effort, not a sandbox: commands built through an interpreter (`python -c`) are not seen, and a `Grep` aimed at a whole directory can still reach a secret file inside it. The OpenCode rules follow its documented permission format but have not been run against a live OpenCode. Cursor, Copilot and CommandCode have no guard.
 
 ```bash
 npx lean-agent-harness --global --guard
@@ -304,11 +304,11 @@ The `memory` skill (an extra, omitted by `--profile core`) keeps project context
 | `skills/` | Workflow and domain skills |
 | `adapters/` | OpenCode command stubs that point at skills |
 | `guard/` | Guard policy, the generated guard files and the memory hooks |
-| `manifest.tsv` | Destinations per tool and scope, read by both installers |
+| `manifest.tsv` | Destinations per tool and scope |
 | `profile-extras.txt` | Skills that `--profile core` omits |
-| `retired.tsv` | Removed skills and commands whose deployed copies the installers delete |
-| `bin/` | The `npx` installer |
-| `install.sh` | The `curl` installer |
+| `retired.tsv` | Removed skills and commands whose deployed copies an install deletes |
+| `bin/` | The installer |
+| `install.sh` | Downloads and verifies the package for `curl`, then runs `bin/cli.js` |
 | `test/` | `node:test` suite |
 | `docs/` | The website, served by GitHub Pages; not part of the npm package |
 
@@ -322,7 +322,7 @@ The `memory` skill (an extra, omitted by `--profile core`) keeps project context
 ## Development
 
 ```bash
-npm test   # installs with both installers and asserts identical output trees
+npm test   # runs the node:test suite
 ```
 
 ## Releasing

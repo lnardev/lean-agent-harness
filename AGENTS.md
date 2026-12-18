@@ -1,6 +1,6 @@
 # Agent Configuration
 
-Single source of truth for all coding agents. Rigor and deterministic delivery.
+Single source of truth for all coding agents.
 
 ## 1. Core Principles
 
@@ -12,7 +12,6 @@ Single source of truth for all coding agents. Rigor and deterministic delivery.
 * **Manifest Pre-flight:** Never assume signatures, versions, or test commands. Read the active manifest (`package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`, `composer.json`, `Makefile`) first.
 * **Test-First:** Write and run the test before the implementation: RED, then GREEN, then REFACTOR. Never claim an unrun test passed.
 * **Evidence:** Verification claims quote the exact terminal summary line (e.g. `Tests: 28 passed, 28 total`). Trim runs (`<cmd> 2>&1 | tail -n 30`); judge by the summary line, not the exit code. In RED/GREEN run only the affected test file.
-* **Stubborn bugs:** use `diagnosing-bugs`, not blind patching.
 * **Memory:** with the `memory` skill, run `context` at start and after compaction unless a hook did; `save` settled decisions.
 
 ## 2. Work Sizing
@@ -22,7 +21,7 @@ Single source of truth for all coding agents. Rigor and deterministic delivery.
 * **State:** the plan and `- [ ]` checklist live in `.tasks/current.md` so a compacted session resumes. Delete it after a clean `commit`.
 * **Branch:** tracked work happens on `feature/<task-slug>`, never `main`/`master`.
 
-Workflow skills (explicit invocation only): `plan-flow <task>` → `orchestrate` → `review-audit` → `commit [hint]`. Skills are referenced by name; each agent resolves them from its own skills directory.
+Workflow skills (explicit invocation only): `plan-flow <task>` → `orchestrate` → `review-audit` → `commit [hint]`.
 
 ## 3. Hard Rules
 

@@ -1,4 +1,4 @@
-# Skills and commands removed from the package. After copying a directory row, both installers delete
+# Skills and commands removed from the package. After copying a directory row, the installer deletes
 # the deployed copy of each path below, but only when it carries the marker line it shipped with
 # (the file itself, or SKILL.md for a directory) and the package does not ship that path any more.
 # A skill of the user's own with the same name has a different description and is kept.
