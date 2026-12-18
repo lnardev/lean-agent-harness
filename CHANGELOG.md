@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-18
+
 ### Changed
 
 - Lower standing tokens: `AGENTS.md` and `orchestrate` no longer repeat rules stated elsewhere.
