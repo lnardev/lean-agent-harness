@@ -11,6 +11,7 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ### Added
 
+- `plan-flow` with no task plans the pending tasks of `plan.md` in the project root, and asks what to plan when there are none.
 - `npx` takes `--auto` (only the detected tools) and `--all` (the default).
 
 ### Fixed

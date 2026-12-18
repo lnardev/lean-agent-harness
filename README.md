@@ -28,7 +28,7 @@ Four workflow commands, one per step, and the optional `/test-app`. You start ea
 
 | What you're doing | Command | Key rule |
 | :--- | :--- | :--- |
-| Plan a change | `/plan-flow <task>` | Read-only; writes slices to `.tasks/current.md` |
+| Plan a change | `/plan-flow [task]` | Read-only; writes slices to `.tasks/current.md`. With no task, plans the pending ones of `plan.md` |
 | Build it | `/orchestrate` | Test first; a slice closes when its Definition of Done passes |
 | Try it (optional) | `/test-app [what to test]` | Runs the app locally and reports; never edits code |
 | Review the diff | `/review-audit [low\|medium\|high] [target]` | Reports only; Blocker and Critical findings block the commit |

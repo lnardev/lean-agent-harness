@@ -382,3 +382,13 @@ test("escapingLinks flags links that leave the skill folder and ignores fenced e
 test("no skill links outside its own folder", () => {
   assert.deepStrictEqual(skillNames().flatMap((name) => escapingLinks(path.join(SKILLS, name)).map((link) => `${name}: ${link}`)), []);
 });
+
+test("plan-flow without arguments plans the pending tasks of plan.md, and asks when there are none", () => {
+  const text = body("plan-flow");
+  const task = text.match(/^Task: .*$/m)?.[0] ?? "";
+  assert.match(task, /With none, .*pending tasks of `plan\.md`/, "no argument reads plan.md");
+  assert.match(task, /project root/, "says where plan.md lives");
+  assert.match(task, /none.*ask what to plan/i, "a missing or finished plan.md is not guessed");
+  assert.match(text, /Write only `\.tasks\/current\.md`/, "plan.md is never rewritten");
+  assert.match(skill("plan-flow"), /^argument-hint: "\[task\]"$/m, "the task argument is optional");
+});
