@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- Lower standing tokens: `AGENTS.md` and `orchestrate` no longer repeat rules stated elsewhere.
+- **BREAKING:** `install.sh` requires Node.js 24. It only downloads and verifies the package and then runs `bin/cli.js`, so it asks no questions: without flags it installs into the home directory for the detected tools. With no tool detected, `--auto` now installs for all of them, not only Claude Code. A `LAH_VERSION` of 3.9.1 or earlier still runs the installer of that release.
+
+### Added
+
+- `npx` takes `--auto` (only the detected tools) and `--all` (the default).
+
+### Fixed
+
+- The `curl` installer no longer prints its success message before exiting with an error.
+
 ## [3.9.1] - 2026-12-16
 
 ### Added

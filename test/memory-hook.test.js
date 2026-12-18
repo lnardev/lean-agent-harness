@@ -280,23 +280,6 @@ test("--memory-hook refuses --profile core, which omits the memory skill", () =>
   assert.strictEqual(fs.existsSync(path.join(home, ".claude")), false);
 });
 
-test("install.sh --global --memory-hook deploys the same files as the CLI", () => {
-  const viaSh = tmpDir();
-  const sh = spawnSync("bash", [path.join(PKG_ROOT, "install.sh"), "--global", "--all", "--memory-hook"], {
-    cwd: viaSh,
-    env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT },
-    encoding: "utf8",
-  });
-  assert.strictEqual(sh.status, 0, sh.stderr);
-  const viaCli = tmpDir();
-  assert.strictEqual(runCli(["--global", "--memory-hook"], viaCli).status, 0);
-  const pick = (home) => ({
-    settings: readSettings(home),
-    stop: fs.readFileSync(path.join(home, ".claude", "hooks", "lah-memory", "memory-stop.js"), "utf8"),
-  });
-  assert.deepStrictEqual(pick(viaSh), pick(viaCli));
-});
-
 test("install.sh refuses --memory-hook without --global and with --profile core", () => {
   for (const args of [["--local", "--memory-hook"], ["--global", "--memory-hook", "--profile", "core"]]) {
     const dir = tmpDir();
@@ -318,19 +301,6 @@ test("a .memory that is a symlink does not matter: one block, then the turn ends
   assert.strictEqual(parseBlock(stop(dir, { session_id: "s1" }).stdout).decision, "block");
   assert.strictEqual(stop(dir, { session_id: "s1" }).stdout, "");
   assert.deepStrictEqual(fs.readdirSync(target), [], "nothing is written through the link");
-});
-
-test("install.sh names the flag that needs node", () => {
-  for (const [flag, label] of [["--memory-hook", "--memory-hook"], ["--guard", "--guard"]]) {
-    const dir = tmpDir();
-    const sh = spawnSync("/bin/bash", [path.join(PKG_ROOT, "install.sh"), "--global", "--all", flag], {
-      cwd: dir,
-      env: { PATH: "/nonexistent", HOME: dir, LAH_SOURCE: PKG_ROOT },
-      encoding: "utf8",
-    });
-    assert.strictEqual(sh.status, 1, flag);
-    assert.match(sh.stderr, new RegExp(`^${label} necesita node`), flag);
-  }
 });
 
 test("install.sh --auto --memory-hook also deploys the memory skill the hooks call", () => {

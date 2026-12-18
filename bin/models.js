@@ -191,9 +191,4 @@ function runModels(argv, home) {
   }
 }
 
-if (require.main === module) {
-  const [action, home] = process.argv.slice(2);
-  process.exit(action === "apply" && home && applyModels(home) ? 0 : 1);
-}
-
 module.exports = { runModels, applyModels };

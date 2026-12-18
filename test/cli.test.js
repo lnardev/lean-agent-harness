@@ -166,26 +166,6 @@ function snapshot(root) {
   return out;
 }
 
-for (const mode of ["local", "global"]) {
-  test(`installer parity: install.sh and bin/cli.js produce identical ${mode} trees`, () => {
-    const viaSh = tmpDir();
-    const viaCli = tmpDir();
-    const sh = spawnSync(
-      "bash",
-      [path.join(PKG_ROOT, "install.sh"), `--${mode}`, "--all"],
-      { cwd: viaSh, env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT }, encoding: "utf8" },
-    );
-    assert.strictEqual(sh.status, 0, sh.stderr);
-    const cli = spawnSync(
-      process.execPath,
-      [path.join(PKG_ROOT, "bin", "cli.js"), `--${mode}`],
-      { env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli }, cwd: viaCli, encoding: "utf8" },
-    );
-    assert.strictEqual(cli.status, 0, cli.stderr);
-    assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
-  });
-}
-
 const WORKFLOW_SKILLS = ["plan-flow", "orchestrate", "review-audit", "commit"];
 
 test("every skill has name (matching its folder) and description frontmatter", () => {
@@ -231,7 +211,11 @@ test("shared instructions never hardcode skill file paths and legacy dirs are go
 
 test("token budget: standing context stays small", () => {
   const read = (...p) => fs.readFileSync(path.join(PKG_ROOT, ...p), "utf8").replace(/\r/g, "");
-  assert.ok(Buffer.byteLength(read("AGENTS.md")) <= 3800, "AGENTS.md exceeds 3800 bytes");
+  assert.ok(Buffer.byteLength(read("AGENTS.md")) <= 3600, "AGENTS.md exceeds 3600 bytes");
+  assert.ok(read("AGENTS.md").includes("* **Destructive commands**"), "Hard Rule Destructive commands");
+  for (const rule of ["Circuit Breaker", "Zero-Hang", "Strict Typing, no placeholders", "Dependencies", "Secrets", "Slice rollback"]) {
+    assert.ok(read("AGENTS.md").includes(`* **${rule}:**`), `Hard Rule ${rule}`);
+  }
   assert.ok(Buffer.byteLength(read("templates", "GLOSSARY.md")) <= 1500, "seeded GLOSSARY.md exceeds 1500 bytes");
   for (const d of fs.readdirSync(path.join(PKG_ROOT, "skills"), { withFileTypes: true }).filter((e) => e.isDirectory())) {
     const fm = read("skills", d.name, "SKILL.md").match(/^---\n([\s\S]*?)\n---\n/)[1];
@@ -254,27 +238,15 @@ test("workflow skills reference AGENTS.md rules instead of restating them, with 
 const EXTRA_SKILLS = ["impeccable", "humanizer", "diagram-design", "db-migration", "memory"];
 
 for (const mode of ["local", "global"]) {
-  test(`profile core: install.sh and bin/cli.js skip the extra skills identically (${mode})`, () => {
-    const viaSh = tmpDir();
-    const viaCli = tmpDir();
-    const sh = spawnSync(
-      "bash",
-      [path.join(PKG_ROOT, "install.sh"), `--${mode}`, "--all", "--profile", "core"],
-      { cwd: viaSh, env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT }, encoding: "utf8" },
-    );
-    assert.strictEqual(sh.status, 0, sh.stderr);
-    const cli = spawnSync(
-      process.execPath,
-      [path.join(PKG_ROOT, "bin", "cli.js"), `--${mode}`, "--profile", "core"],
-      { env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli }, cwd: viaCli, encoding: "utf8" },
-    );
+  test(`profile core skips the extra skills (${mode})`, () => {
+    const root = tmpDir();
+    const cli = runCliGuard([`--${mode}`, "--profile", "core"], root);
     assert.strictEqual(cli.status, 0, cli.stderr);
-    assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
     for (const skill of EXTRA_SKILLS) {
-      assert.strictEqual(fs.existsSync(path.join(viaCli, ".claude", "skills", skill)), false, `${skill} must be skipped`);
+      assert.strictEqual(fs.existsSync(path.join(root, ".claude", "skills", skill)), false, `${skill} must be skipped`);
     }
     for (const skill of ["testing", "plan-flow", "commit", "security-audit", "diagnosing-bugs"]) {
-      assert.ok(fs.existsSync(path.join(viaCli, ".claude", "skills", skill, "SKILL.md")), `${skill} must be kept`);
+      assert.ok(fs.existsSync(path.join(root, ".claude", "skills", skill, "SKILL.md")), `${skill} must be kept`);
     }
   });
 }
@@ -478,71 +450,49 @@ function legacyPaths() {
   return [...LEGACY_SKILL_DIRS.flatMap((dir) => Object.keys(RETIRED_MARKERS).map((name) => `${dir}/${name}`)), ...LEGACY_COMMANDS];
 }
 
-/** Runs both installers in local mode over the given trees. */
-function installBoth(payload, viaSh, viaCli, profile = []) {
-  const sh = spawnSync("bash", [path.join(payload, "install.sh"), "--local", "--all", ...profile], {
-    cwd: viaSh,
-    env: { ...process.env, HOME: viaSh, LAH_SOURCE: payload },
-    encoding: "utf8",
-  });
+/** Installs a payload in local mode into root. */
+function installLocal(payload, root, profile = []) {
   const cli = spawnSync(process.execPath, [path.join(payload, "bin", "cli.js"), "--local", ...profile], {
-    env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli },
-    cwd: viaCli,
+    env: { ...process.env, LAH_FAKE_HOME: root, LAH_FAKE_CWD: root },
+    cwd: root,
     encoding: "utf8",
   });
-  assert.strictEqual(sh.status, 0, sh.stderr);
   assert.strictEqual(cli.status, 0, cli.stderr);
 }
 
-test("installers retire the skills and commands removed from the package, identically", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  seedLegacy(viaSh);
-  seedLegacy(viaCli);
-  installBoth(PKG_ROOT, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
-  }
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
+test("an install retires the skills and commands removed from the package", () => {
+  const root = tmpDir();
+  seedLegacy(root);
+  installLocal(PKG_ROOT, root);
+  for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
 });
 
 test("a skill that reuses a retired name but is not the shipped one is kept", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    seedLegacy(root);
-    fs.writeFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "---\nname: review\ndescription: my own review\n---\n");
-  }
-  installBoth(PKG_ROOT, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    assert.match(fs.readFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "utf8"), /my own review/);
-    assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "audit-code")), "the shipped one is still retired");
-  }
+  const root = tmpDir();
+  seedLegacy(root);
+  fs.writeFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "---\nname: review\ndescription: my own review\n---\n");
+  installLocal(PKG_ROOT, root);
+  assert.match(fs.readFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "utf8"), /my own review/);
+  assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "audit-code")), "the shipped one is still retired");
 });
 
-test("installers retire the deployed high-risk verification reference", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
+test("an install retires the deployed high-risk verification reference", () => {
+  const root = tmpDir();
   const rel = path.join(".claude", "skills", "orchestrate", "references", "high-risk.md");
-  for (const root of [viaSh, viaCli]) {
-    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
-    fs.writeFileSync(path.join(root, rel), `${HIGH_RISK_MARKER}\n\nold text\n`);
-  }
-  installBoth(PKG_ROOT, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), `${HIGH_RISK_MARKER}\n\nold text\n`);
+  installLocal(PKG_ROOT, root);
+  assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
 });
 
 test("retiring is idempotent and the core profile retires too", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  seedLegacy(viaSh);
-  seedLegacy(viaCli);
-  installBoth(PKG_ROOT, viaSh, viaCli, ["--profile", "core"]);
-  const first = snapshot(viaCli);
-  installBoth(PKG_ROOT, viaSh, viaCli, ["--profile", "core"]);
-  assert.deepStrictEqual(snapshot(viaCli), first);
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
-  for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(viaCli, rel)), `${rel} must be retired`);
+  const root = tmpDir();
+  seedLegacy(root);
+  installLocal(PKG_ROOT, root, ["--profile", "core"]);
+  const first = snapshot(root);
+  installLocal(PKG_ROOT, root, ["--profile", "core"]);
+  assert.deepStrictEqual(snapshot(root), first);
+  for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired`);
 });
 
 test("a retired name that the package ships again is never deleted", () => {
@@ -550,28 +500,20 @@ test("a retired name that the package ships again is never deleted", () => {
   const reborn = "---\nname: review\n" + RETIRED_MARKERS.review + "\n---\nreborn\n";
   fs.mkdirSync(path.join(payload, "skills", "review"), { recursive: true });
   fs.writeFileSync(path.join(payload, "skills", "review", "SKILL.md"), reborn);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  seedLegacy(viaSh);
-  seedLegacy(viaCli);
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "utf8"), reborn);
-  }
+  const root = tmpDir();
+  seedLegacy(root);
+  installLocal(payload, root);
+  assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "review", "SKILL.md"), "utf8"), reborn);
 });
 
 test("a retired entry that climbs out of its directory is ignored", () => {
   const payload = copyPayload();
-  const file = path.join(payload, "retired.tsv");
-  fs.appendFileSync(file, `skills/../victim.txt\t${RETIRED_MARKERS.review}\n`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".claude", "victim.txt"), RETIRED_MARKERS.review + "\n");
-  }
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) assert.ok(fs.existsSync(path.join(root, ".claude", "victim.txt")), "outside the skills directory");
+  fs.appendFileSync(path.join(payload, "retired.tsv"), `skills/../victim.txt\t${RETIRED_MARKERS.review}\n`);
+  const root = tmpDir();
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".claude", "victim.txt"), RETIRED_MARKERS.review + "\n");
+  installLocal(payload, root);
+  assert.ok(fs.existsSync(path.join(root, ".claude", "victim.txt")), "outside the skills directory");
 });
 
 /** Seeds a user file under the deployed .claude tree, with a blank line like any real SKILL.md. */
@@ -584,96 +526,67 @@ function seedUserSkill(root, rel, content) {
 test("a retired.tsv row without a marker never deletes a user skill", () => {
   const payload = copyPayload();
   fs.appendFileSync(path.join(payload, "retired.tsv"), "skills/no-tab\nskills/trailing-tab\t\n");
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    for (const name of ["no-tab", "trailing-tab"]) seedUserSkill(root, `skills/${name}/SKILL.md`, `name: ${name}\n\nmine\n`);
-  }
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    for (const name of ["no-tab", "trailing-tab"]) assert.ok(fs.existsSync(path.join(root, ".claude", "skills", name)), `${name} must survive`);
-  }
+  const root = tmpDir();
+  for (const name of ["no-tab", "trailing-tab"]) seedUserSkill(root, `skills/${name}/SKILL.md`, `name: ${name}\n\nmine\n`);
+  installLocal(payload, root);
+  for (const name of ["no-tab", "trailing-tab"]) assert.ok(fs.existsSync(path.join(root, ".claude", "skills", name)), `${name} must survive`);
 });
 
 test("a retired.tsv entry that names the deployed directory itself is ignored", () => {
   const payload = copyPayload();
   fs.appendFileSync(path.join(payload, "retired.tsv"), `skills/\t${RETIRED_MARKERS.review}\nskills/.\t${RETIRED_MARKERS.review}\n`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    seedUserSkill(root, "skills/SKILL.md", RETIRED_MARKERS.review + "\n");
-    seedUserSkill(root, "skills/keep/SKILL.md", "keep\n");
-  }
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "keep", "SKILL.md")), "the skills directory must survive");
-  }
+  const root = tmpDir();
+  seedUserSkill(root, "skills/SKILL.md", RETIRED_MARKERS.review + "\n");
+  seedUserSkill(root, "skills/keep/SKILL.md", "keep\n");
+  installLocal(payload, root);
+  assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "keep", "SKILL.md")), "the skills directory must survive");
 });
 
-test("retired.tsv is read the same way by both installers: last line without newline, extra tabs", () => {
+test("retired.tsv rows with extra tabs are skipped and a last line without newline is read", () => {
   const payload = copyPayload();
   const file = path.join(payload, "retired.tsv");
   fs.appendFileSync(file, `skills/double-tab\t\t${RETIRED_MARKERS.review}`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    seedLegacy(root);
-    seedUserSkill(root, "skills/double-tab/SKILL.md", RETIRED_MARKERS.review + "\n");
-  }
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "double-tab")), "a row with extra tabs is skipped");
-  }
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
+  const root = tmpDir();
+  seedLegacy(root);
+  seedUserSkill(root, "skills/double-tab/SKILL.md", RETIRED_MARKERS.review + "\n");
+  installLocal(payload, root);
+  assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "double-tab")), "a row with extra tabs is skipped");
   fs.writeFileSync(file, fs.readFileSync(path.join(PKG_ROOT, "retired.tsv"), "utf8").trimEnd());
-  const sh2 = tmpDir();
-  const cli2 = tmpDir();
-  seedLegacy(sh2);
-  seedLegacy(cli2);
-  installBoth(payload, sh2, cli2);
-  for (const root of [sh2, cli2]) {
-    for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(root, rel)), `${rel} must be retired even without a final newline`);
-  }
+  const second = tmpDir();
+  seedLegacy(second);
+  installLocal(payload, second);
+  for (const rel of legacyPaths()) assert.ok(!fs.existsSync(path.join(second, rel)), `${rel} must be retired even without a final newline`);
 });
 
 test("a retired path that goes through a symlinked directory is never followed", () => {
   const payload = copyPayload();
   fs.appendFileSync(path.join(payload, "retired.tsv"), `skills/sub/victim\t${RETIRED_MARKERS.review}\n`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  const outsides = [tmpDir(), tmpDir()];
-  [viaSh, viaCli].forEach((root, i) => {
-    fs.mkdirSync(path.join(outsides[i], "victim"), { recursive: true });
-    fs.writeFileSync(path.join(outsides[i], "victim", "SKILL.md"), RETIRED_MARKERS.review + "\n");
-    fs.mkdirSync(path.join(root, ".claude", "skills"), { recursive: true });
-    fs.symlinkSync(outsides[i], path.join(root, ".claude", "skills", "sub"));
-  });
-  installBoth(payload, viaSh, viaCli);
-  for (const outside of outsides) assert.ok(fs.existsSync(path.join(outside, "victim", "SKILL.md")), "the symlink target must survive");
+  const root = tmpDir();
+  const outside = tmpDir();
+  fs.mkdirSync(path.join(outside, "victim"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "victim", "SKILL.md"), RETIRED_MARKERS.review + "\n");
+  fs.mkdirSync(path.join(root, ".claude", "skills"), { recursive: true });
+  fs.symlinkSync(outside, path.join(root, ".claude", "skills", "sub"));
+  installLocal(payload, root);
+  assert.ok(fs.existsSync(path.join(outside, "victim", "SKILL.md")), "the symlink target must survive");
 });
 
-test("a deep retired row whose middle component is a regular file is skipped by both installers", () => {
+test("a deep retired row whose middle component is a regular file is skipped", () => {
   const payload = copyPayload();
   fs.appendFileSync(path.join(payload, "retired.tsv"), `skills/a/b/c\t${RETIRED_MARKERS.review}\n`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) seedUserSkill(root, "skills/a", "i am a file\n");
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "a"), "utf8"), "i am a file\n");
+  const root = tmpDir();
+  seedUserSkill(root, "skills/a", "i am a file\n");
+  installLocal(payload, root);
+  assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "a"), "utf8"), "i am a file\n");
 });
 
 test("rows with an empty path segment or a marker that differs only by spaces delete nothing", () => {
   const payload = copyPayload();
   fs.appendFileSync(path.join(payload, "retired.tsv"), `skills//x\t${RETIRED_MARKERS.review}\nskills/spaced\t  ${RETIRED_MARKERS.review}\n`);
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) {
-    for (const name of ["x", "spaced"]) seedUserSkill(root, `skills/${name}/SKILL.md`, RETIRED_MARKERS.review + "\n");
-  }
-  installBoth(payload, viaSh, viaCli);
-  for (const root of [viaSh, viaCli]) {
-    for (const name of ["x", "spaced"]) assert.ok(fs.existsSync(path.join(root, ".claude", "skills", name)), `${name} must survive`);
-  }
+  const root = tmpDir();
+  for (const name of ["x", "spaced"]) seedUserSkill(root, `skills/${name}/SKILL.md`, RETIRED_MARKERS.review + "\n");
+  installLocal(payload, root);
+  for (const name of ["x", "spaced"]) assert.ok(fs.existsSync(path.join(root, ".claude", "skills", name)), `${name} must survive`);
 });
 
 test("retired.tsv ships in the npm tarball", () => {
@@ -697,29 +610,6 @@ function copyPayload() {
   return payload;
 }
 
-test("installers never deploy dotfiles, even when the payload carries one (identically)", () => {
-  const payload = copyPayload();
-  fs.writeFileSync(path.join(payload, "skills", ".DS_Store"), "finder junk");
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  const sh = spawnSync("bash", [path.join(payload, "install.sh"), "--local", "--all", "--profile", "core"], {
-    cwd: viaSh,
-    env: { ...process.env, HOME: viaSh, LAH_SOURCE: payload },
-    encoding: "utf8",
-  });
-  assert.strictEqual(sh.status, 0, sh.stderr);
-  const cli = spawnSync(process.execPath, [path.join(payload, "bin", "cli.js"), "--local", "--profile", "core"], {
-    env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli },
-    cwd: viaCli,
-    encoding: "utf8",
-  });
-  assert.strictEqual(cli.status, 0, cli.stderr);
-  const shTree = snapshot(viaSh);
-  assert.deepStrictEqual(shTree, snapshot(viaCli));
-  const hidden = Object.keys(shTree).filter((rel) => path.basename(rel).startsWith("."));
-  assert.deepStrictEqual(hidden, [], "no dotfile may be deployed");
-});
-
 const HIDDEN_IN_PAYLOAD = [
   "skills/.DS_Store",
   "skills/pull-request/.DS_Store",
@@ -739,21 +629,20 @@ function hiddenBelowDeployedDirs(root) {
 }
 
 for (const profile of [[], ["--profile", "core"]]) {
-  test(`installers skip dotfiles and dot directories at every depth, identically (${profile.join(" ") || "full"})`, () => {
+  test(`dotfiles and dot directories are skipped at every depth (${profile.join(" ") || "full"})`, () => {
     const payload = copyPayload();
-    for (const rel of HIDDEN_IN_PAYLOAD) {
+    for (const rel of ["skills/.DS_Store", ...HIDDEN_IN_PAYLOAD]) {
       fs.mkdirSync(path.dirname(path.join(payload, rel)), { recursive: true });
       fs.writeFileSync(path.join(payload, rel), "finder junk");
     }
-    const viaSh = tmpDir();
-    const viaCli = tmpDir();
+    const root = tmpDir();
 
-    installBoth(payload, viaSh, viaCli, profile);
+    installLocal(payload, root, profile);
 
-    assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
-    assert.deepStrictEqual(hiddenBelowDeployedDirs(viaSh), [], "no hidden path may be deployed");
+    assert.deepStrictEqual(hiddenBelowDeployedDirs(root), [], "no hidden path may be deployed");
+    assert.strictEqual(fs.existsSync(path.join(root, ".claude", "skills", ".DS_Store")), false);
     const shipped = visibleFiles(path.join(payload, "skills", "pull-request")).sort();
-    const deployed = visibleFiles(path.join(viaSh, ".claude", "skills", "pull-request")).sort();
+    const deployed = visibleFiles(path.join(root, ".claude", "skills", "pull-request")).sort();
     assert.deepStrictEqual(deployed, shipped, "every visible file of the skill still ships");
   });
 }
@@ -761,30 +650,23 @@ for (const profile of [[], ["--profile", "core"]]) {
 test("a dotfile the user already keeps inside a deployed skill survives a reinstall", () => {
   const payload = copyPayload();
   fs.writeFileSync(path.join(payload, "skills", "pull-request", ".DS_Store"), "finder junk");
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const root of [viaSh, viaCli]) seedUserSkill(root, "skills/pull-request/.mine", "mine\n");
+  const root = tmpDir();
+  seedUserSkill(root, "skills/pull-request/.mine", "mine\n");
 
-  installBoth(payload, viaSh, viaCli);
+  installLocal(payload, root);
 
-  for (const root of [viaSh, viaCli]) {
-    assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "pull-request", ".mine"), "utf8"), "mine\n");
-    assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "pull-request", ".DS_Store")));
-  }
+  assert.strictEqual(fs.readFileSync(path.join(root, ".claude", "skills", "pull-request", ".mine"), "utf8"), "mine\n");
+  assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "pull-request", ".DS_Store")));
 });
 
 for (const broken of [false, true]) {
-  test(`install.sh leaves no staging directory in TMPDIR (${broken ? "when a copy fails" : "after a normal install"})`, () => {
-    const payload = copyPayload();
+  test(`install.sh leaves nothing in TMPDIR (${broken ? "when the install fails" : "after a normal install"})`, () => {
     const home = tmpDir();
     const scratch = tmpDir();
-    if (broken) seedUserSkill(home, "skills/commit", "a file where the installer needs the directory\n");
+    const { url } = packPayload();
+    if (broken) fs.writeFileSync(path.join(home, ".claude"), "a file where the installer needs the directory\n");
 
-    const sh = spawnSync("bash", [path.join(payload, "install.sh"), "--local", "--all"], {
-      cwd: home,
-      env: { ...process.env, HOME: home, LAH_SOURCE: payload, TMPDIR: scratch },
-      encoding: "utf8",
-    });
+    const sh = runShDownload(home, { LAH_ARCHIVE_URL: url, TMPDIR: scratch });
 
     assert.strictEqual(sh.status === 0, !broken, sh.stderr);
     assert.deepStrictEqual(fs.readdirSync(scratch), []);
@@ -809,34 +691,6 @@ test("a later divergence never overwrites an earlier backup", () => {
   });
   assert.strictEqual(fs.readFileSync(path.join(cwd, "AGENTS.md.bak"), "utf8"), "original user rules");
   assert.strictEqual(fs.readFileSync(path.join(cwd, "AGENTS.md.bak.1"), "utf8"), "edited after first install");
-});
-
-test("installer parity: repeated divergence keeps every backup, identically", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  const runSh = () =>
-    spawnSync("bash", [path.join(PKG_ROOT, "install.sh"), "--local", "--all"], {
-      cwd: viaSh,
-      env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT },
-      encoding: "utf8",
-    });
-  const runCli = () =>
-    spawnSync(process.execPath, [path.join(PKG_ROOT, "bin", "cli.js"), "--local"], {
-      cwd: viaCli,
-      env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli },
-      encoding: "utf8",
-    });
-  for (const dir of [viaSh, viaCli]) fs.writeFileSync(path.join(dir, "AGENTS.md"), "original user rules");
-  assert.strictEqual(runSh().status, 0);
-  assert.strictEqual(runCli().status, 0);
-  for (const dir of [viaSh, viaCli]) fs.writeFileSync(path.join(dir, "AGENTS.md"), "edited after first install");
-  assert.strictEqual(runSh().status, 0);
-  assert.strictEqual(runCli().status, 0);
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
-  for (const dir of [viaSh, viaCli]) {
-    assert.strictEqual(fs.readFileSync(path.join(dir, "AGENTS.md.bak"), "utf8"), "original user rules");
-    assert.strictEqual(fs.readFileSync(path.join(dir, "AGENTS.md.bak.1"), "utf8"), "edited after first install");
-  }
 });
 
 test("merge: a divergent user AGENTS.md survives in context as a Project Rules section", () => {
@@ -975,31 +829,6 @@ test("every AGENTS.md/CLAUDE.md manifest row deploys in merge mode", () => {
   for (const r of stubs) {
     assert.strictEqual(r.entry.mode, "merge", `${r.scope}/${r.target}: ${r.entry.src}`);
   }
-});
-
-test("installer parity: both installers merge a pre-existing user AGENTS.md identically", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  for (const dir of [viaSh, viaCli]) {
-    fs.writeFileSync(path.join(dir, "AGENTS.md"), "\nmy own rules\nwith two lines\n");
-    fs.writeFileSync(path.join(dir, "CLAUDE.md"), V132_CLAUDE_MD); // harness-mark arm, both engines
-  }
-  const shBin = fs.existsSync("/bin/bash") ? "/bin/bash" : "bash"; // stock macOS bash 3.2 must pass too
-  const sh = spawnSync(
-    shBin,
-    [path.join(PKG_ROOT, "install.sh"), "--local", "--all"],
-    { cwd: viaSh, env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT }, encoding: "utf8" },
-  );
-  assert.strictEqual(sh.status, 0, sh.stderr);
-  const cli = spawnSync(
-    process.execPath,
-    [path.join(PKG_ROOT, "bin", "cli.js"), "--local"],
-    { env: { ...process.env, LAH_FAKE_HOME: viaCli, LAH_FAKE_CWD: viaCli }, cwd: viaCli, encoding: "utf8" },
-  );
-  assert.strictEqual(cli.status, 0, cli.stderr);
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
-  const merged = snapshot(viaCli)["AGENTS.md"];
-  assert.ok(merged.includes("## Project Rules\n\nmy own rules\nwith two lines"), "leading blank line trimmed, interior lines kept");
 });
 
 test("parseManifest rejects a row with the wrong column count and names its line", () => {
@@ -1896,8 +1725,171 @@ test("--guard without --global is rejected: project extensions only load after t
     env: { ...process.env, LAH_SOURCE: PKG_ROOT },
     encoding: "utf8",
   });
-  assert.strictEqual(sh.status, 64);
+  assert.strictEqual(sh.status, 1);
   assert.match(sh.stderr, /--guard requiere --global/);
+});
+
+/** @param {string[]} seeded folders that exist before the install @returns {string} */
+function seeded(...seeded) {
+  const root = tmpDir();
+  for (const dir of seeded) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  return root;
+}
+
+/** @param {string} root @param {string[]} rels @returns {string[]} the rels that exist under root */
+const present = (root, rels) => rels.filter((rel) => fs.existsSync(path.join(root, rel)));
+
+const GLOBAL_PROBES = [".claude/skills", ".agents/skills", ".pi/agent/AGENTS.md", ".codex/AGENTS.md", ".copilot/copilot-instructions.md", ".config/opencode/AGENTS.md", ".commandcode/skills"];
+
+const AUTO_GLOBAL = [
+  [".claude", [".claude/skills"]],
+  [".commandcode", [".commandcode/skills"]],
+  [".pi", [".agents/skills", ".pi/agent/AGENTS.md"]],
+  [".codex", [".agents/skills", ".codex/AGENTS.md"]],
+  [".copilot", [".agents/skills", ".copilot/copilot-instructions.md"]],
+  [".config/opencode", [".agents/skills", ".config/opencode/AGENTS.md"]],
+  [".agents", [".agents/skills"]],
+];
+
+for (const [dir, expected] of AUTO_GLOBAL) {
+  test(`--global --auto with only ${dir} installs only its targets`, () => {
+    const home = seeded(dir);
+    const res = runCliGuard(["--global", "--auto"], home);
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.deepStrictEqual(present(home, GLOBAL_PROBES), expected);
+  });
+}
+
+const LOCAL_PROBES = [".claude/skills", ".agents/skills", ".opencode/commands", ".commandcode/skills"];
+
+const AUTO_LOCAL = [
+  [".claude", [".claude/skills"]],
+  [".commandcode", [".commandcode/skills"]],
+  [".opencode", [".agents/skills", ".opencode/commands"]],
+  ...[".pi", ".codex", ".github", ".cursor", ".agents"].map((dir) => [dir, [".agents/skills"]]),
+];
+
+for (const [dir, expected] of AUTO_LOCAL) {
+  test(`--local --auto with only ${dir} installs only its targets and the root files`, () => {
+    const cwd = seeded(dir);
+    const res = runCliGuard(["--local", "--auto"], cwd);
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.deepStrictEqual(present(cwd, LOCAL_PROBES), expected);
+    assert.ok(fs.existsSync(path.join(cwd, "AGENTS.md")), "root instructions always install");
+  });
+}
+
+test("--auto with nothing detected installs every target, like --all", () => {
+  const auto = tmpDir();
+  const all = tmpDir();
+  assert.strictEqual(runCliGuard(["--global", "--auto"], auto).status, 0);
+  assert.strictEqual(runCliGuard(["--global", "--all"], all).status, 0);
+  assert.deepStrictEqual(present(auto, GLOBAL_PROBES), GLOBAL_PROBES);
+  assert.deepStrictEqual(snapshot(auto), snapshot(all));
+});
+
+test("--all and --auto together are a usage error and deploy nothing", () => {
+  const home = tmpDir();
+  const res = runCliGuard(["--global", "--all", "--auto"], home);
+  assert.strictEqual(res.status, 1);
+  assert.match(res.stderr, /--all.*--auto/);
+  assert.deepStrictEqual(fs.readdirSync(home), []);
+});
+
+test("--guard and --memory-hook add their targets whatever --auto detects", () => {
+  const home = seeded(".codex");
+  const res = runCliGuard(["--global", "--auto", "--guard", "--memory-hook"], home);
+  assert.strictEqual(res.status, 0, res.stderr);
+  for (const file of GUARD_FILES) assert.ok(fs.existsSync(path.join(home, ...file)), file.join("/"));
+  assert.ok(fs.existsSync(path.join(home, ".claude", "hooks", "lah-memory", "memory-stop.js")));
+  assert.ok(fs.existsSync(path.join(home, ".claude", "skills", "memory", "scripts", "mem.js")));
+});
+
+const INSTALL_SH = path.join(PKG_ROOT, "install.sh");
+
+/** A PATH whose `node` reports the given version and prints the arguments it was given. */
+function fakeNodePath(version) {
+  const dir = tmpDir();
+  fs.writeFileSync(
+    path.join(dir, "node"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${version}; exit 0; fi\nshift\nfor a in "$@"; do printf '[%s]' "$a"; done\nexit "\${FAKE_EXIT:-0}"\n`,
+    { mode: 0o755 },
+  );
+  return `${dir}:/usr/bin:/bin`;
+}
+
+/** @param {string[]} args @param {Record<string,string>} env */
+function runShFake(args, env) {
+  return spawnSync("/bin/bash", [INSTALL_SH, ...args], {
+    cwd: tmpDir(),
+    env: { ...process.env, PATH: fakeNodePath("v24.0.0"), LAH_SOURCE: PKG_ROOT, ...env },
+    encoding: "utf8",
+  });
+}
+
+const WRAPPER_ARGS = [
+  [[], "[--auto][--global]"],
+  [["--local"], "[--auto][--local]"],
+  [["-g", "--all"], "[-g][--all]"],
+  [["--profile", "core"], "[--auto][--global][--profile][core]"],
+  [["--guard"], "[--auto][--guard]"],
+  [["--memory-hook"], "[--auto][--memory-hook]"],
+  [["--global", "--auto", "two words", ""], "[--global][--auto][two words][]"],
+];
+
+for (const [args, expected] of WRAPPER_ARGS) {
+  test(`install.sh ${JSON.stringify(args)} hands cli.js ${expected}`, () => {
+    const res = runShFake(args, {});
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.ok(res.stdout.endsWith(expected), res.stdout);
+  });
+}
+
+test("install.sh exits with the exit code of cli.js", () => {
+  assert.strictEqual(runShFake([], { FAKE_EXIT: "7" }).status, 7);
+});
+
+test("install.sh is a thin wrapper: at most 80 lines and no deployment logic", () => {
+  const text = fs.readFileSync(INSTALL_SH, "utf8");
+  assert.ok(text.trimEnd().split("\n").length <= 80, "install.sh exceeds 80 lines");
+  assert.doesNotMatch(text, /manifest\.tsv/);
+});
+
+for (const [label, PATH] of [["no node", () => "/nonexistent"], ["node 22", () => fakeNodePath("v22.19.0")]]) {
+  test(`install.sh with ${label} exits 1, asks for Node 24 and deploys nothing`, () => {
+    const home = tmpDir();
+    const res = spawnSync("/bin/bash", [INSTALL_SH, "--global"], {
+      cwd: home,
+      env: { PATH: PATH(), HOME: home, LAH_SOURCE: PKG_ROOT },
+      encoding: "utf8",
+    });
+    assert.strictEqual(res.status, 1);
+    assert.match(res.stderr, /Node\.js 24/);
+    assert.deepStrictEqual(fs.readdirSync(home), []);
+  });
+}
+
+test("install.sh deploys nothing from a corrupt archive", () => {
+  const archive = path.join(tmpDir(), "bad.tar.gz");
+  fs.writeFileSync(archive, "not a tarball");
+  const home = tmpDir();
+  const res = runShDownload(home, { LAH_ARCHIVE_URL: `file://${archive}` });
+  assert.notStrictEqual(res.status, 0);
+  assert.deepStrictEqual(fs.readdirSync(home), []);
+});
+
+test("install.sh runs the own installer of a pinned release whose cli.js predates --auto", () => {
+  const payload = tmpDir();
+  fs.mkdirSync(path.join(payload, "bin"));
+  fs.writeFileSync(path.join(payload, "bin", "cli.js"), "process.exit(9);\n");
+  fs.writeFileSync(path.join(payload, "install.sh"), 'printf "old:%s" "$*"; exit 3\n');
+  const res = spawnSync("/bin/bash", [INSTALL_SH, "--local"], {
+    cwd: tmpDir(),
+    env: { ...process.env, LAH_SOURCE: payload },
+    encoding: "utf8",
+  });
+  assert.strictEqual(res.status, 3, res.stderr);
+  assert.ok(res.stdout.endsWith("old:--local"), res.stdout);
 });
 
 test("every source the manifest deploys ships in the npm tarball", () => {
@@ -1907,19 +1899,6 @@ test("every source the manifest deploys ships in the npm tarball", () => {
     const shipped = files.some((entry) => entry === src || (entry.endsWith("/") && `${src}/`.startsWith(entry)));
     assert.ok(shipped, `${src} is deployed by manifest.tsv but missing from package.json "files"`);
   }
-});
-
-test("installer parity: install.sh and bin/cli.js deploy identical trees with --global --guard", () => {
-  const viaSh = tmpDir();
-  const viaCli = tmpDir();
-  const sh = spawnSync("bash", [path.join(PKG_ROOT, "install.sh"), "--global", "--all", "--guard"], {
-    cwd: viaSh,
-    env: { ...process.env, HOME: viaSh, LAH_SOURCE: PKG_ROOT },
-    encoding: "utf8",
-  });
-  assert.strictEqual(sh.status, 0, sh.stderr);
-  assert.strictEqual(runCliGuard(["--global", "--guard"], viaCli).status, 0);
-  assert.deepStrictEqual(snapshot(viaSh), snapshot(viaCli));
 });
 
 test("memory skill documents the script commands, the database as source of truth and its safety rules", () => {
