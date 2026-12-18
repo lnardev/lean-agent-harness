@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `plan-flow` with no task plans the pending tasks of `plan.md` in the project root, and asks what to plan when there are none.
+
 ## [3.9.1] - 2026-12-16
 
 ### Added
