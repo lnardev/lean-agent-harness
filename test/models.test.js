@@ -263,19 +263,10 @@ for (const [name, install] of Object.entries(INSTALLERS)) {
     const result = install(home);
     assert.strictEqual(result.status, 1);
     assert.match(result.stderr, /models\.json/);
+    assert.doesNotMatch(result.stdout, /con éxito|Done!/, "no success message on failure");
     assert.ok(fs.existsSync(path.join(home, FILES.claude("commit"))), "the skills are still deployed");
   });
 }
-
-test("installer parity: both installers deploy identical trees with models configured", () => {
-  const viaCli = newHome();
-  const viaSh = newHome();
-  configure(viaCli);
-  configure(viaSh);
-  assert.strictEqual(installWithCli(viaCli).status, 0);
-  assert.strictEqual(installWithSh(viaSh).status, 0);
-  assert.deepStrictEqual(tree(viaSh), tree(viaCli));
-});
 
 test("a project install ignores the models of the user", () => {
   const home = newHome();
@@ -288,15 +279,4 @@ test("a project install ignores the models of the user", () => {
   });
   assert.strictEqual(result.status, 0, result.stderr);
   for (const text of Object.values(tree(project))) assert.strictEqual(modelLines(text), 0);
-});
-
-test("install.sh without node installs, says the models were not applied and exits 0", (t) => {
-  const bare = spawnSync("/bin/sh", ["-c", "command -v node"], { env: { PATH: "/usr/bin:/bin" }, encoding: "utf8" });
-  if (bare.status === 0) return t.skip("node is in /usr/bin or /bin");
-  const home = newHome();
-  configure(home);
-  const result = installWithSh(home, { PATH: "/usr/bin:/bin" });
-  assert.strictEqual(result.status, 0, result.stderr);
-  assert.match(result.stderr, /models\.json.*node/);
-  assert.strictEqual(modelLines(fs.readFileSync(path.join(home, FILES.claude("review-audit")), "utf8")), 0);
 });

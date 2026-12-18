@@ -11,7 +11,7 @@
  *   (default) deploy into the current project
  *   --global  deploy into the user home (~/.claude, ~/.pi, ~/.config/opencode, ...)
  *
- * Flags: --help | -h | --version | -v | --global | -g | --local | -l | --guard (with --global)
+ * Flags: --help | -h | --version | -v | --global | -g | --local | -l | --all | --auto | --guard (with --global)
  */
 
 const fs = require("fs");
@@ -38,6 +38,7 @@ const PKG_ROOT = path.resolve(__dirname, "..");
  *           deployed file as a "Project Rules" section)
  *
  * @typedef {Object} Target
+ * @property {string} id          `target` column of manifest.tsv
  * @property {string} name        Human-readable label
  * @property {string} base        Destination base directory (project root or home)
  * @property {Entry[]} entries
@@ -60,7 +61,7 @@ const LABELS = {
 };
 
 /**
- * Parse manifest.tsv (shared with install.sh).
+ * Parse manifest.tsv.
  * @param {string} text
  * @returns {{scope: string, target: string, entry: Entry}[]}
  */
@@ -100,7 +101,7 @@ function targetsFor(scope, base) {
   const byId = new Map();
   for (const row of rows.filter((r) => r.scope === scope)) {
     if (!byId.has(row.target)) {
-      byId.set(row.target, { name: LABELS[row.target] || row.target, base, entries: [] });
+      byId.set(row.target, { id: row.target, name: LABELS[row.target] || row.target, base, entries: [] });
     }
     byId.get(row.target).entries.push(row.entry);
   }
@@ -122,7 +123,7 @@ const c = process.stdout.isTTY
 const PROFILES = ["core", "full"];
 
 /**
- * Skill folders omitted by the "core" profile (profile-extras.txt, shared with install.sh).
+ * Skill folders omitted by the "core" profile (profile-extras.txt).
  * @param {string} profile
  * @returns {Set<string>}
  */
@@ -331,16 +332,63 @@ function deployAll(targets, profile) {
   return { ok, failed };
 }
 
-function deployLocal(profile = "full") {
-  console.log(`\nModo: ${c.bold}Local${c.reset} (${c.dim}${process.env.LAH_FAKE_CWD || process.cwd()}${c.reset})`);
-  return deployAll(TARGETS.local(), profile);
+/** Folders whose presence selects a target for --auto. `shared` ones also select the cross-tool "agents" target. */
+const MARKERS = {
+  global: {
+    ".claude": ["claude"],
+    ".commandcode": ["commandcode"],
+    ".pi": ["pi", "agents"],
+    ".codex": ["codex", "agents"],
+    ".copilot": ["copilot", "agents"],
+    ".config/opencode": ["opencode", "agents"],
+    ".agents": ["agents"],
+  },
+  local: {
+    ".claude": ["claude"],
+    ".commandcode": ["commandcode"],
+    ".opencode": ["opencode", "agents"],
+    ".pi": ["agents"],
+    ".codex": ["agents"],
+    ".github": ["agents"],
+    ".cursor": ["agents"],
+    ".agents": ["agents"],
+  },
+};
+
+/**
+ * With --auto, keep the targets whose folders exist under base; with none detected, keep all.
+ * The root instruction files (target "core") are always kept.
+ *
+ * @param {"global"|"local"} scope
+ * @param {Target[]} targets every target of the scope
+ * @param {boolean} auto
+ * @returns {Target[]}
+ */
+function selectTargets(scope, targets, auto) {
+  if (!auto) return targets;
+  const found = new Set(
+    Object.entries(MARKERS[scope]).flatMap(([dir, ids]) =>
+      fs.statSync(path.join(targets[0].base, dir), { throwIfNoEntry: false })?.isDirectory() ? ids : [],
+    ),
+  );
+  if (found.size === 0) return targets;
+  return targets.filter((t) => t.id === "core" || found.has(t.id));
 }
 
-function deployGlobal(profile = "full", guard = false, memoryHook = false) {
+function deployLocal(profile = "full", auto = false) {
+  console.log(`\nModo: ${c.bold}Local${c.reset} (${c.dim}${process.env.LAH_FAKE_CWD || process.cwd()}${c.reset})`);
+  return deployAll(selectTargets("local", TARGETS.local(), auto), profile);
+}
+
+function deployGlobal(profile = "full", guard = false, memoryHook = false, auto = false) {
   const home = process.env.LAH_FAKE_HOME || os.homedir();
   console.log(`\nModo: ${c.bold}Global${c.reset} (${c.dim}${home}${c.reset})`);
+  const all = TARGETS.global(home);
+  const selected = selectTargets("global", all, auto);
+  // The memory hooks call the skill that the claude target deploys.
+  if (memoryHook && !selected.some((t) => t.id === "claude")) selected.push(...all.filter((t) => t.id === "claude"));
   const result = deployAll(
-    [...TARGETS.global(home), ...(guard ? TARGETS["global-guard"](home) : []), ...(memoryHook ? TARGETS["global-memory"](home) : [])],
+    [...selected, ...(guard ? TARGETS["global-guard"](home) : []), ...(memoryHook ? TARGETS["global-memory"](home) : [])],
     profile,
   );
   if (!applyModels(home)) result.failed++;
@@ -359,6 +407,8 @@ Uso:
 Flags:
   -l, --local     Desplegar en el proyecto actual (comportamiento por defecto)
   -g, --global    Desplegar en carpetas de usuario (~/)
+  --all           Todos los entornos soportados (comportamiento por defecto)
+  --auto          Solo los entornos cuyas carpetas existen; si no hay ninguna, todos
   --profile <p>   core = sin skills extra (ver profile-extras.txt) | full (por defecto)
   --guard         Con --global: instala el guard (hook de Claude Code, permisos de OpenCode, extensión de Pi y reglas de Codex) que bloquea
                   secretos y comandos destructivos. Ejecuta código en el agente: es opt-in
@@ -395,7 +445,7 @@ function main(argv) {
     }
   }
 
-  const validFlags = new Set(["--global", "-g", "--local", "-l", "--guard", "--memory-hook"]);
+  const validFlags = new Set(["--global", "-g", "--local", "-l", "--all", "--auto", "--guard", "--memory-hook"]);
   const unknownArgs = rest.filter((a) => !validFlags.has(a));
 
   if (unknownArgs.length > 0) {
@@ -403,6 +453,11 @@ function main(argv) {
     return 1;
   }
 
+  const auto = argv.includes("--auto");
+  if (auto && argv.includes("--all")) {
+    console.error("--all y --auto son incompatibles: usa solo uno.");
+    return 1;
+  }
   const isGlobal = argv.includes("--global") || argv.includes("-g");
   const guard = argv.includes("--guard");
   if (guard && !isGlobal) {
@@ -418,7 +473,7 @@ function main(argv) {
     console.error("--memory-hook no admite --profile core: ese perfil omite la skill memory que los hooks usan.");
     return 1;
   }
-  const { failed } = isGlobal ? deployGlobal(profile, guard, memoryHook) : deployLocal(profile);
+  const { failed } = isGlobal ? deployGlobal(profile, guard, memoryHook, auto) : deployLocal(profile, auto);
 
   if (failed > 0) return 1;
   console.log(`\n${c.green}${c.bold}Done!${c.reset} Arnés desplegado correctamente.\n`);
