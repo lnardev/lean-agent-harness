@@ -1892,6 +1892,30 @@ test("install.sh runs the own installer of a pinned release whose cli.js predate
   assert.ok(res.stdout.endsWith("old:--local"), res.stdout);
 });
 
+test("install.sh fails once, without recursing, on a source with no bin/cli.js", () => {
+  const payload = tmpDir();
+  fs.copyFileSync(INSTALL_SH, path.join(payload, "install.sh"));
+  const res = spawnSync("/bin/bash", [path.join(payload, "install.sh")], {
+    cwd: tmpDir(),
+    env: { ...process.env, PATH: fakeNodePath("v24.0.0"), LAH_SOURCE: payload },
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.strictEqual(res.status, 1, res.signal ?? res.stderr.slice(-500));
+  assert.match(res.stderr, /bin\/cli\.js/);
+});
+
+test("--auto reports a marker folder that is a symlink loop and still installs the others", () => {
+  const home = tmpDir();
+  fs.mkdirSync(path.join(home, ".codex"));
+  fs.symlinkSync(".claude", path.join(home, ".claude"));
+  const res = runCliGuard(["--global", "--auto"], home);
+  assert.strictEqual(res.status, 1, res.stderr);
+  assert.match(res.stderr, /Claude Code: ELOOP/);
+  assert.doesNotMatch(res.stderr, /^\s+at /m);
+  assert.ok(fs.existsSync(path.join(home, ".codex", "AGENTS.md")));
+});
+
 test("every source the manifest deploys ships in the npm tarball", () => {
   const { files } = require("../package.json");
   const sources = new Set(parseManifest(fs.readFileSync(path.join(PKG_ROOT, "manifest.tsv"), "utf8")).map((row) => row.entry.src));

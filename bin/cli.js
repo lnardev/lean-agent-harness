@@ -356,6 +356,21 @@ const MARKERS = {
 };
 
 /**
+ * True when the marker is a folder. One that cannot be inspected (a symlink loop, no permission) counts
+ * as present, so that deploying to it reports the error instead of skipping the tool in silence.
+ *
+ * @param {string} dir
+ * @returns {boolean}
+ */
+function hasMarker(dir) {
+  try {
+    return fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * With --auto, keep the targets whose folders exist under base; with none detected, keep all.
  * The root instruction files (target "core") are always kept.
  *
@@ -368,7 +383,7 @@ function selectTargets(scope, targets, auto) {
   if (!auto) return targets;
   const found = new Set(
     Object.entries(MARKERS[scope]).flatMap(([dir, ids]) =>
-      fs.statSync(path.join(targets[0].base, dir), { throwIfNoEntry: false })?.isDirectory() ? ids : [],
+      hasMarker(path.join(targets[0].base, dir)) ? ids : [],
     ),
   );
   if (found.size === 0) return targets;
