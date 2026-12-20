@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-20
+
+### Fixed
+
+- `install.sh` no longer calls itself without end when the source has no `bin/cli.js`: it says so and exits 1.
+- `--auto` no longer crashes with a stack trace on a tool folder it cannot inspect, such as a symlink loop: that tool is reported as failed and the others are installed.
+
 ## [4.0.0] - 2026-12-18
 
 ### Changed
