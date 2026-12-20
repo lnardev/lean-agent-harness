@@ -58,6 +58,7 @@ else
   tar -xzf "$ARCHIVE" -C "$SRC" --strip-components=1
 fi
 
+[ -f "$SRC/bin/cli.js" ] || { echo "La fuente no contiene bin/cli.js: $SRC. No se instaló nada." >&2; exit 1; }
 # Releases up to 3.9.1 pinned with LAH_VERSION have a cli.js without --auto: their own installer does the work.
 if ! grep -q -- '--auto' "$SRC/bin/cli.js"; then
   LAH_SOURCE="$SRC" bash "$SRC/install.sh" "$@"
