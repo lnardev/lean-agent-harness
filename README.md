@@ -31,7 +31,7 @@ Four workflow commands, one per step, and the optional `/test-app`. You start ea
 | Plan a change | `/plan-flow [task]` | Read-only; writes slices to `.tasks/current.md`. With no task, plans the pending ones of `plan.md` |
 | Build it | `/orchestrate` | Test first; a slice closes when its Definition of Done passes |
 | Try it (optional) | `/test-app [what to test]` | Runs the app locally and reports; never edits code |
-| Review the diff | `/review-audit [low\|medium\|high] [target]` | Reports only; Blocker and Critical findings block the commit |
+| Review the diff | `/review-audit [low\|medium\|high] [target]` | Reports, then fixes the findings you confirm; Blocker and Critical findings block the commit |
 | Commit | `/commit [hint]` | Quality gates first, then a Conventional Commit |
 
 The spelling depends on the tool: `/plan-flow` in Claude Code, Cursor and OpenCode, `/skill:plan-flow` in Pi, `$plan-flow` in Codex.
@@ -41,7 +41,7 @@ After `commit`, ask for a pull request (for example "create the PR"). The `pull-
 <details>
 <summary><b>What the review levels report</b></summary>
 
-**`review-audit` levels.** The first argument sets how much the review reports; it is not a quality score and no metric is computed. `low` reports only Blocker and Critical findings the reviewer is certain of; `medium` (the default) adds WARNING findings verified in the code; `high` adds SUGGESTION and uncertain findings, marked PLAUSIBLE. A Blocker or Critical finding blocks `commit`; WARNING and SUGGESTION are listed once and never trigger fixes. Separately, a slice tagged `Risk: high` in the plan makes the review run in a fresh context (a subagent or a new session). Example: `/review-audit low`.
+**`review-audit` levels.** The first argument sets how much the review reports; it is not a quality score and no metric is computed. `low` reports only Blocker and Critical findings the reviewer is certain of; `medium` (the default) adds WARNING findings verified in the code; `high` adds SUGGESTION and uncertain findings, marked PLAUSIBLE. A Blocker or Critical finding blocks `commit`; WARNING and SUGGESTION are listed once and never trigger fixes on their own; name them to have them fixed. After the list the review asks once which findings to fix (`blockers`, `all`, numbers or `no`) and edits nothing before you answer. Separately, a slice tagged `Risk: high` in the plan makes the review run in a fresh context (a subagent or a new session). Example: `/review-audit low`.
 
 </details>
 

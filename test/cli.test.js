@@ -348,13 +348,39 @@ test("verification evidence is a hash of the working diff, so it goes stale on a
   assert.match(review, /needs a new review/i, "a changed diff is reviewed again");
 });
 
-test("review reports WARNING and SUGGESTION once and never triggers work from them", () => {
+test("review reports WARNING and SUGGESTION once and fixes them only when the user names them", () => {
   const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
   assert.match(review, /SUGGESTION/, "review: severity tiers");
-  assert.match(review, /never trigger/i, "review: non-blocking findings never trigger fixes");
+  assert.match(review, /never trigger fixes on their own/i, "review: non-blocking findings never trigger fixes on their own");
+  assert.match(review, /only when the user names them/i, "review: the user can still choose them");
 });
 
-test("review-audit has effort levels, a single pass, a verification pass and never edits code", () => {
+test("review-audit numbers the findings, asks once, fixes only the confirmed ones test-first and records the new hash", () => {
+  const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
+  assert.match(review, /numbered/i, "findings are numbered");
+  assert.match(review, /ONE question/, "a single confirmation question");
+  for (const option of ["`blockers`", "`all`", "`no`"]) assert.ok(review.includes(option), `answer ${option}`);
+  assert.match(review, /default[^.\n]*`blockers`[^.\n]*`no`/i, "default answer");
+  assert.match(review, /test-first/i, "Correctness fixes start with a failing test");
+  assert.match(review, /Circuit Breaker/, "a fix that fails twice stops");
+  assert.match(review, /only the fixed (sites|code)/i, "re-verify only what was fixed");
+  assert.match(review, /new hash/i, "the verdict records the hash after the fixes");
+  assert.match(review, /already committed[^.\n]*(do not|never) offer|no fix offer/i, "committed targets get no fix offer");
+  assert.match(review, /fresh context/i, "high-risk fixes are re-verified in a fresh context");
+});
+
+test("README and the site say review-audit fixes what the user confirms, not that it only reports", () => {
+  const readme = fs.readFileSync(path.join(PKG_ROOT, "README.md"), "utf8");
+  const site = fs.readFileSync(path.join(PKG_ROOT, "docs", "index.html"), "utf8");
+  const glossary = fs.readFileSync(path.join(PKG_ROOT, "GLOSSARY.md"), "utf8");
+  assert.doesNotMatch(readme, /Reports only; Blocker/, "README table");
+  assert.doesNotMatch(site, /only reports\. Blocker/, "site card");
+  assert.match(readme, /fixes the findings you confirm/i, "README: confirmation");
+  assert.match(site, /fixes only what you confirm/i, "site: confirmation");
+  assert.match(glossary, /fixed only when the user names them/i, "glossary: Blocker row");
+});
+
+test("review-audit has effort levels, a single pass, a verification pass and edits only after confirmation", () => {
   const review = fs.readFileSync(path.join(PKG_ROOT, "skills", "review-audit", "SKILL.md"), "utf8");
   assert.match(review, /^argument-hint: "\[low\|medium\|high\] \[target\]"$/m, "review-audit: level argument");
   for (const level of ["low", "medium", "high"]) assert.match(review, new RegExp(`\\*\\*${level}\\*\\*`), `review-audit: ${level} level`);
@@ -366,7 +392,7 @@ test("review-audit has effort levels, a single pass, a verification pass and nev
   assert.doesNotMatch(review, /per axis|in parallel/i, "review-audit: no subagent per axis");
   assert.match(review, /verif(y|ication) pass/i, "review-audit: findings are re-checked before reporting");
   assert.match(review, /security hotspots?/i, "review-audit: flags hotspots for human review");
-  assert.match(review, /never edit/i, "review-audit: reports only, fixes belong to orchestrate");
+  assert.match(review, /never edit[^.\n]*before the user confirms/i, "review-audit: no edit before the confirmation");
 });
 
 test("security-audit owns the scan scope; there is no separate code-audit wrapper", () => {
