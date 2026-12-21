@@ -7,25 +7,24 @@ disable-model-invocation: true
 
 # review-audit
 
-Arguments: optional effort level, then optional target (file, branch or PR). Default: **medium**.
+Arguments: optional level, then optional target (file, branch or PR). Default: **medium**.
 
-* **low**: report only Blocker/Critical findings you are certain of.
-* **medium**: add WARNING findings you verified in the code.
-* **high**: add SUGGESTION findings and uncertain ones, each marked PLAUSIBLE.
+* **low**: only Blocker/Critical you are certain of.
+* **medium**: add WARNING verified in the code.
+* **high**: add SUGGESTION and uncertain ones, marked PLAUSIBLE.
 
-1. Run `git diff` (or inspect the given target file/branch).
+1. Run `git diff` (or inspect the target).
 2. grep `GLOSSARY.md` for new symbols (skip if absent).
-3. Review all four axes in a single pass, here. Report only actionable defects, each with its exact structural remedy.
-   * **Correctness:** null dereferences, type coercion, resource leaks, off-by-one, inverted conditions, unchecked errors.
-   * **Readability & Bloat:** dead or commented-out code, cyclomatic complexity > 10, nesting > 3 levels, functions > 30 lines, duplicated blocks, cryptic names (`data`, `temp`, `res`).
-   * **Architecture & Boundaries:** transport or DB logic leaking into domain layers, refactors that only shuffle lines, premature interfaces and shallow wrappers.
-   * **Safety & Performance:** injection, authorization gaps, unsanitized input at system borders (load `security-audit` if touching persistence/auth), unbounded queries, N+1, heavy work inside hot loops.
+3. Review all four axes in a single pass, here. Report only actionable defects.
+   * **Correctness:** null dereferences, type coercion, leaks, off-by-one, inverted conditions, unchecked errors.
+   * **Readability & Bloat:** dead or commented-out code, complexity > 10, nesting > 3, functions > 30 lines, duplicated blocks, cryptic names (`data`, `temp`, `res`).
+   * **Architecture & Boundaries:** transport or DB logic leaking into domain layers, line-shuffling refactors, premature interfaces, shallow wrappers.
+   * **Safety & Performance:** injection, authorization gaps, unsanitized input at borders (load `security-audit` for persistence/auth), unbounded queries, N+1, heavy work in hot loops.
      Security hotspots (crypto, CORS, cookies, regex on user input, deserialization, dependency/config changes) are not defects: list each once as a WARNING for human review, with the reason.
-4. Verify pass: re-read the cited code for every candidate finding and drop any you cannot reproduce. Mark survivors CONFIRMED, or PLAUSIBLE when the level allows uncertain ones.
-5. Verify the diff fulfils the planned slice with no scope creep.
-   If a slice is `Risk: high`, run this review in a fresh context (subagent or new session); with neither, state that it ran in the authoring context.
-   Record the hash of the diff you judged (`git add -N <new files>`, then `git diff HEAD | git hash-object --stdin`) in the verdict; a later change to that hash needs a new review. If already committed, `git diff HEAD` is empty: hash `git diff <base>...HEAD` instead.
-6. Verdict: any Blocker/Critical the diff introduces or worsens (a latent bug it makes reachable counts) → list the fixes, each with its exact structural remedy, and block `commit`. Clean → approve and tell the user to run `commit`.
-   Earlier defects, a pre-existing Blocker included, are listed once as follow-ups and never block. WARNING and SUGGESTION are listed once and never trigger fixes or another round.
-
-Report only. Never edit code in a review: fixes go through `orchestrate`, so the judged hash stays valid.
+4. Verify pass: re-read the cited code for every candidate finding and drop any you cannot reproduce. Mark survivors CONFIRMED, or PLAUSIBLE if uncertain.
+5. Check the diff fulfils the planned slice, no scope creep.
+   If a slice is `Risk: high`, review in a fresh context (subagent or new session); with neither, say it ran in the authoring context.
+   Record the hash of the diff you judged (`git add -N <new files>`, then `git diff HEAD | git hash-object --stdin`) in the verdict; a changed hash needs a new review. Committed work: `git diff HEAD` is empty, so hash `git diff <base>...HEAD`.
+6. Verdict: list findings numbered, with severity and structural remedy. A Blocker/Critical the diff introduces or worsens (a latent bug it makes reachable counts) blocks `commit`; clean → approve, say `commit`. Earlier defects, a pre-existing Blocker included, are follow-ups and never block. WARNING and SUGGESTION never trigger fixes on their own.
+7. Confirm: ask ONE question, which to fix: `blockers`, `all`, numbers or `no`; default `blockers` if any, else `no`. WARNING, SUGGESTION and follow-ups are fixed only when the user names them. Never edit code before the user confirms. Already committed target: no fix offer, use `orchestrate`.
+8. Fix: only the confirmed findings, test-first for Correctness (quote the summary line). Two failed fixes: Circuit Breaker; the finding stays open. Re-read only the fixed sites (fresh context if `Risk: high`), record the new hash; no further round.

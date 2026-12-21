@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- `review-audit` numbers its findings and asks once which to fix (`blockers`, `all`, numbers or `no`). It edits nothing before you answer, fixes only the confirmed ones (Correctness test-first), re-reads only the fixed sites and records the new diff hash. WARNING and SUGGESTION are fixed only when you name them; a committed branch or PR still gets no fix offer.
+
 ## [4.0.1] - 2026-12-20
 
 ### Fixed
