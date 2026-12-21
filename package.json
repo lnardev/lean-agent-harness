@@ -1,6 +1,6 @@
 {
   "name": "lean-agent-harness",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "Zero-bloat, token-efficient agent harness for Claude Code, Cursor, OpenCode, Pi, Codex, and CommandCode.",
   "author": "lnardev",
   "bin": {
