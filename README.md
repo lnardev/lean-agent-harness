@@ -24,10 +24,11 @@
 
 ## Commands
 
-Four workflow commands, one per step, and the optional `/test-app`. You start each one yourself.
+Four workflow commands, one per step, plus the optional `/test-app` and `/day`. You start each one yourself.
 
 | What you're doing | Command | Key rule |
 | :--- | :--- | :--- |
+| Plan your day (optional) | `/day [eod]` | At most 3 sized tasks in `.tasks/today.md`; `eod` closes the day. Never edits code |
 | Plan a change | `/plan-flow [task]` | Read-only; writes slices to `.tasks/current.md`. With no task, plans the pending ones of `plan.md` |
 | Build it | `/orchestrate` | Test first; a slice closes when its Definition of Done passes |
 | Try it (optional) | `/test-app [what to test]` | Runs the app locally and reports; never edits code |
@@ -181,7 +182,7 @@ CommandCode has no guard.
 <details>
 <summary><b>Existing files and installer flags</b></summary>
 
-`npx` and `install.sh` take the same flags: `--global`, `--local`, `--all`, `--auto`, `--guard`, `--memory-hook` and `--profile core|full`. `--auto` installs only for the tools whose folders exist, or for all of them when none does; `--all` installs for all of them. `npx` defaults to a project install with `--all`, and `install.sh` to `--global --auto`; with `--guard` or `--memory-hook` it adds no scope, so pass `--global`. Neither asks questions. An existing `AGENTS.md`/`CLAUDE.md` that differs is never lost: the original is saved as `.bak` (then `.bak.1`, `.bak.2`, ...), and its rules are merged into the deployed file under a `## Project Rules` section delimited by `lah:project-rules` comments, so they stay in the agent's context. Reinstalls change nothing over a merged file; upgrades replace only the harness part and keep the section. A file the harness itself deployed (the `lean-agent-harness` marker, the 1.x `Single source of truth` line or the 1.x `# Claude Code Project Configuration` heading) is replaced without absorbing the old harness text. An existing `GLOSSARY.md` is never touched; a missing one is seeded from `templates/GLOSSARY.md`.
+`npx` and `install.sh` take the same flags: `--global`, `--local`, `--all`, `--auto`, `--guard`, `--memory-hook` and `--profile core|daily-core|full`. `--auto` installs only for the tools whose folders exist, or for all of them when none does; `--all` installs for all of them. `npx` defaults to a project install with `--all`, and `install.sh` to `--global --auto`; with `--guard` or `--memory-hook` it adds no scope, so pass `--global`. Neither asks questions. An existing `AGENTS.md`/`CLAUDE.md` that differs is never lost: the original is saved as `.bak` (then `.bak.1`, `.bak.2`, ...), and its rules are merged into the deployed file under a `## Project Rules` section delimited by `lah:project-rules` comments, so they stay in the agent's context. Reinstalls change nothing over a merged file; upgrades replace only the harness part and keep the section. A file the harness itself deployed (the `lean-agent-harness` marker, the 1.x `Single source of truth` line or the 1.x `# Claude Code Project Configuration` heading) is replaced without absorbing the old harness text. An existing `GLOSSARY.md` is never touched; a missing one is seeded from `templates/GLOSSARY.md`.
 
 </details>
 
@@ -203,8 +204,12 @@ curl -fsSL https://raw.githubusercontent.com/lnardev/lean-agent-harness/main/ins
 
 `--profile core` skips the skills listed in `profile-extras.txt` (`impeccable`, `humanizer`, `diagram-design`, `db-migration`, `memory`), whose descriptions cost standing tokens in every project. `full` is the default. Both installers read the same file.
 
+`--profile daily-core` is `core` plus `memory`, for daily work with `/day` and session memory: it skips `impeccable`, `humanizer`, `diagram-design` and `db-migration`.
+
+A profile only chooses what is copied. It removes nothing, so after a `full` install the skipped skills stay and keep costing tokens: the installer lists them for you to delete by hand.
+
 ```bash
-npx lean-agent-harness --global --profile core
+npx lean-agent-harness --global --profile daily-core
 ```
 
 </details>
@@ -229,7 +234,7 @@ npx lean-agent-harness --global --guard
 <details>
 <summary><b>Memory hooks (opt-in, Claude Code)</b></summary>
 
-`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the full profile, and merges into `~/.claude/settings.json` like the guard.
+`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the `full` or `daily-core` profile, and merges into `~/.claude/settings.json` like the guard.
 
 ```bash
 npx lean-agent-harness --global --memory-hook
@@ -243,10 +248,11 @@ Every skill is a folder with a `SKILL.md`. Skills marked `(extra)` are skipped b
 
 ### Workflow
 
-Meant to be called by you, in this order. `test-app` is optional: nothing waits for it. `orchestrate` recommends it when runnable behaviour changed.
+Meant to be called by you, in this order. `day` and `test-app` are optional: nothing waits for them. `orchestrate` recommends `test-app` when runnable behaviour changed.
 
 | Skill | What it does | Use when |
 | :--- | :--- | :--- |
+| [`day`](skills/day/SKILL.md) | Optional: plans the day as at most 3 sized tasks, and closes it with `eod` | You start or end a work day |
 | [`plan-flow`](skills/plan-flow/SKILL.md) | Reads the code and writes a slice plan to `.tasks/current.md` | A change needs a plan before any code |
 | [`orchestrate`](skills/orchestrate/SKILL.md) | Builds the plan slice by slice with RED, GREEN, REFACTOR and a Definition of Done | A plan has pending slices |
 | [`test-app`](skills/test-app/SKILL.md) | Optional: runs the application and tests how it behaves, with evidence | You want to see it working, at any point |
@@ -291,7 +297,28 @@ Only `SKILL.md` is required.
 
 ### Memory
 
-The `memory` skill (an extra, omitted by `--profile core`) keeps project context in a SQLite database (`.memory/memory.db`, via `node:sqlite` and FTS5, Node 24+) with a Markdown mirror beside it, found from any subdirectory of the project: `context` gives a capped recall at session start (the checkpoint and session summary newest first, one line for the rest, each with the commits since it was saved and a mark where text was cut, preceded inside git by the branch, `HEAD`, changed files and pending tasks read at that moment), `search` finds entries, `forget` drops a stale one, and `save` refuses entries without evidence or with obvious secrets. A checkpoint covers long conversations. Add `.memory/` to `.gitignore`; it is personal and never holds secrets.
+The `memory` skill (an extra, omitted by `--profile core` and kept by `daily-core`) keeps project context in a SQLite database (`.memory/memory.db`, via `node:sqlite` and FTS5, Node 24+) with a Markdown mirror beside it, found from any subdirectory of the project: `context` gives a capped recall at session start (the checkpoint and session summary newest first, one line for the rest, each with the commits since it was saved and a mark where text was cut, preceded inside git by the branch, `HEAD`, changed files and pending tasks read at that moment), `search` finds entries, `forget` drops a stale one, and `save` refuses entries without evidence or with obvious secrets. A checkpoint covers long conversations. Add `.memory/` to `.gitignore`; it is personal and never holds secrets.
+
+## Daily flow and work sizing
+
+`/day` is optional. In the morning it reads the git state and the pending tasks, asks one question (time available and urgent outside priorities) and writes at most 3 sized tasks to `.tasks/today.md`. `/day eod` compares them with the day's commits, keeps only the pending ones and saves a `day-summary` (in `today.md` without the `memory` skill). A task carried over to a second new date is proposed to be split or dropped. It never edits code.
+
+`AGENTS.md` § 2 sizes every piece of work:
+
+| Size | When | How |
+| :--- | :--- | :--- |
+| `[S]` | At most 2 files, no schema, API or high-risk change | No `plan-flow`: RED then GREEN, or just the edit if cosmetic |
+| `[M]` | Several steps or uncertain | Full workflow, in feature-complete slices |
+| `[L]` | Auth, data migration or deletion, secrets or config, public interface, concurrency | Full workflow and a `review-audit` in a fresh context |
+
+## Token budget
+
+| Where | Rule |
+| :--- | :--- |
+| `AGENTS.md` | No filler (Zero Fluff); `git diff --stat`, search or a line range before a whole file (Diff-First); test output trimmed to the final count and failure lines |
+| `security-audit` | Without a path, reviews the changed files (the whole workspace on a clean tree); searches for entrypoints and sinks before reading line ranges |
+| `memory` | `context` prints a capped recall; an entry's file is opened only when the search snippet is not enough |
+| `review-audit` | Drops to `low` for a small diff without DB, API or high-risk changes; leaves lockfiles and snapshots out of the diff; re-reads only the lines around a finding; one line per finding |
 
 ## Project structure
 
@@ -305,7 +332,7 @@ The `memory` skill (an extra, omitted by `--profile core`) keeps project context
 | `adapters/` | OpenCode command stubs that point at skills |
 | `guard/` | Guard policy, the generated guard files and the memory hooks |
 | `manifest.tsv` | Destinations per tool and scope |
-| `profile-extras.txt` | Skills that `--profile core` omits |
+| `profile-extras.txt` | Skills that `--profile core` omits; `daily-core` omits the same ones except `memory` |
 | `retired.tsv` | Removed skills and commands whose deployed copies an install deletes |
 | `bin/` | The installer |
 | `install.sh` | Downloads and verifies the package for `curl`, then runs `bin/cli.js` |

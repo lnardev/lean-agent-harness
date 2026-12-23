@@ -65,6 +65,7 @@ test("review-audit blocks only on what the diff introduces or worsens and lists 
   const text = body("review-audit");
   assert.match(text, /Blocker\/Critical the diff introduces or worsens/);
   assert.match(text, /latent bug it makes reachable counts/);
+  assert.match(text, /auto-downgrade to \*\*low\*\*[^\n]*no DB, API or high-risk \(`AGENTS\.md` § 2\) change/, "a small high-risk diff keeps its level");
   assert.match(text, /pre-existing Blocker included, .*follow-ups and never block/);
 });
 
@@ -75,6 +76,7 @@ test("the workflow skills stay within 3000 bytes", () => {
 
 test("memory says that a store git tracks is refused and to tell the user", () => {
   assert.match(skill("memory"), /store that git tracks is refused.*say so to the user.*untracking it does not make its content yours/i);
+  assert.match(skill("memory"), /`day-summary` on `\/day eod` \(content as `day` defines it\)/, "the day skill alone defines the day summary");
 });
 
 test("plan-flow gives each slice acceptance criteria, and a high-risk one its compatibility and release rollback", () => {
@@ -391,4 +393,51 @@ test("plan-flow without arguments plans the pending tasks of plan.md, and asks w
   assert.match(task, /none.*ask what to plan/i, "a missing or finished plan.md is not guessed");
   assert.match(text, /Write only `\.tasks\/current\.md`/, "plan.md is never rewritten");
   assert.match(skill("plan-flow"), /^argument-hint: "\[task\]"$/m, "the task argument is optional");
+});
+
+test("day is explicit-only, at most 2500 bytes, in every profile, with a Codex policy and an OpenCode command", () => {
+  const read = (/** @type {string[]} */ ...parts) => fs.readFileSync(path.join(PKG_ROOT, ...parts), "utf8");
+  assert.match(skill("day"), /^disable-model-invocation: true$/m);
+  assert.ok(Buffer.byteLength(skill("day")) <= 2500, `day is ${Buffer.byteLength(skill("day"))} bytes`);
+  assert.match(read("skills", "day", "agents", "openai.yaml"), /allow_implicit_invocation: false/);
+  const stub = read("adapters", "opencode", "commands", "day.md");
+  assert.match(stub, /`day` skill/);
+  assert.strictEqual(stub.match(/^description: .*$/m)?.[0], skill("day").match(/^description: .*$/m)?.[0]);
+  assert.doesNotMatch(read("profile-extras.txt"), /^day$/m);
+});
+
+test("day plans at most three sized tasks in the morning without writing code", () => {
+  const [intro, morning] = body("day").split("\n## ");
+  const rules = {
+    "no code": /Never write or edit code/,
+    "one call": /One tool call, summaries only/,
+    "sources": /`git status -sb; git log --oneline -3; .*\.tasks\/current\.md.*\.tasks\/today\.md/,
+    "missing sources": /Anything missing: go on/,
+    "one question": /Ask ONE line: time available today and any urgent outside priority/,
+    "limit and order": /at most 3 tasks.*ordered by dependency, then energy/,
+    "sizes come only from AGENTS.md": /Size comes only from `AGENTS\.md` § 2; minutes are an estimate/,
+    "carry count rises without eod": /raise `carried: n` by one each time a task moves to a new `Date:`/,
+    "estimates": /`\[S\]` under 30 min.*`\[M\]` 30-90 min.*`\[L\]`/s,
+    "plan is read-only": /never edit `current\.md`/,
+    "nothing lost": /never drop one silently/,
+    "carried twice": /`carried: 2`.*split or drop/,
+    "blockers first": /blockers before any code/,
+  };
+  const text = `${intro}\n${morning}`;
+  assert.deepStrictEqual(Object.keys(rules).filter((rule) => !rules[rule].test(text)), []);
+});
+
+test("day eod keeps only real pending tasks and saves at most three bullets", () => {
+  const close = body("day").split("\n## ").find((part) => part.startsWith("Close")) ?? "";
+  const rules = {
+    "no plan for today": /No `today\.md`: say so/,
+    "commits of every local branch": /git log --oneline --branches HEAD --since="<Date> 00:00"/,
+    "no plan sees every branch too": /git log --oneline --branches HEAD --since="midnight"/,
+    "date kept": /keep its `Date:`/,
+    "only real pending": /keep only real pending tasks/,
+    "three bullets": /at most 3 bullets: decisions, blockers, exact next step/,
+    "own key with evidence": /`save day-summary --evidence /,
+    "without memory": /No `memory` skill: .*## Summary/,
+  };
+  assert.deepStrictEqual(Object.keys(rules).filter((rule) => !rules[rule].test(close)), []);
 });

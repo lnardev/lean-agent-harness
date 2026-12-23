@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `--profile daily-core`: like `core`, plus the `memory` skill. Every profile now lists the skipped skills that an earlier install left behind, and deletes none.
+- `day` skill: `/day` writes at most 3 sized tasks to `.tasks/today.md`; `/day eod` carries the pending ones and saves a `day-summary`. Explicit-only, so it costs no standing tokens.
+
+### Changed
+
+- `security-audit` reviews the changed files when no path is given (the whole workspace on a clean tree), searches before reading, and reports a numbered matrix with one exploit scenario and fix per row.
+- `memory` has a shorter skill text, opens an entry file only when the search snippet is not enough, and documents the `day-summary` entry.
+- `review-audit` lowers the default level to `low` for a diff of up to 30 lines without DB, API or high-risk changes, excludes lockfiles and snapshots from the diff, re-reads ±15 lines per finding and writes one line per finding.
+- `orchestrate` reads only the files of its slice, by line range first, and trims the output of target tests.
+- `AGENTS.md` adds Zero Fluff and Diff-First, asks for only the final count and failure lines of test runs, and sizes work as `[S]`, `[M]` or `[L]`. `[S]` (at most 2 files, no schema, API or high-risk change) skips `plan-flow`.
+
 ## [4.1.0] - 2026-12-20
 
 ### Changed

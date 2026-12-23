@@ -39,7 +39,7 @@
   <main id="main">
     <section class="hero">
       <div class="wrap">
-        <p class="eyebrow">MIT licensed · 14 skills · no subagent files</p>
+        <p class="eyebrow">MIT licensed · 15 skills · no subagent files</p>
         <h1>One rule file and one skill format for your <em>coding agents</em>.</h1>
         <div class="hero-body">
           <p class="lead">Short rules that stay in context, skills that load when the task needs them, and a workflow that ends in a reviewed commit.</p>
@@ -56,7 +56,7 @@
           <dl>
             <div><dt>Rule file</dt><dd><code>AGENTS.md</code>, always in context</dd></div>
             <div><dt>Standing rules</dt><dd class="big">~0.9k <small>tokens, plus one line per skill</small></dd></div>
-            <div><dt>Skills</dt><dd>14 skills that load on demand</dd></div>
+            <div><dt>Skills</dt><dd>15 skills that load on demand</dd></div>
             <div><dt>Workflow</dt><dd>4 commands you start yourself</dd></div>
             <div><dt>Memory</dt><dd>Project context kept between sessions (extra)</dd></div>
             <div><dt>License</dt><dd>MIT</dd></div>
@@ -125,11 +125,16 @@
     <section id="skills" aria-labelledby="skills-title">
       <div class="wrap">
         <p class="number">02 · The catalog</p>
-        <h2 id="skills-title">14 skills, one format.</h2>
-        <p class="intro">Each skill is a folder with a <code>SKILL.md</code>. Skills marked <span class="tag">extra</span> are skipped by <code>--profile core</code>.</p>
+        <h2 id="skills-title">15 skills, one format.</h2>
+        <p class="intro">Each skill is a folder with a <code>SKILL.md</code>. Skills marked <span class="tag">extra</span> are skipped by <code>--profile core</code>; <code>--profile daily-core</code> keeps <code>memory</code> and skips the rest.</p>
 
         <h3 class="group">Workflow</h3>
         <div class="cards">
+          <article class="skill" data-skill="day">
+            <h4><code>day</code></h4>
+            <p class="what">Plans the day as at most 3 sized tasks.</p>
+            <p class="when"><span>Use when</span> you start or end a work day. Optional.</p>
+          </article>
           <article class="skill" data-skill="plan-flow">
             <h4><code>plan-flow</code></h4>
             <p class="what">Reads the code and writes a slice plan.</p>
