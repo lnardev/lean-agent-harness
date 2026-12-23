@@ -299,6 +299,27 @@ Only `SKILL.md` is required.
 
 The `memory` skill (an extra, omitted by `--profile core` and kept by `daily-core`) keeps project context in a SQLite database (`.memory/memory.db`, via `node:sqlite` and FTS5, Node 24+) with a Markdown mirror beside it, found from any subdirectory of the project: `context` gives a capped recall at session start (the checkpoint and session summary newest first, one line for the rest, each with the commits since it was saved and a mark where text was cut, preceded inside git by the branch, `HEAD`, changed files and pending tasks read at that moment), `search` finds entries, `forget` drops a stale one, and `save` refuses entries without evidence or with obvious secrets. A checkpoint covers long conversations. Add `.memory/` to `.gitignore`; it is personal and never holds secrets.
 
+## Daily flow and work sizing
+
+`/day` is optional. In the morning it reads the git state and the pending tasks, asks one question (time available and urgent outside priorities) and writes at most 3 sized tasks to `.tasks/today.md`. `/day eod` compares them with the day's commits, keeps only the pending ones and saves a `day-summary` (in `today.md` without the `memory` skill). A task carried over to a second new date is proposed to be split or dropped. It never edits code.
+
+`AGENTS.md` § 2 sizes every piece of work:
+
+| Size | When | How |
+| :--- | :--- | :--- |
+| `[S]` | At most 2 files, no schema, API or high-risk change | No `plan-flow`: RED then GREEN, or just the edit if cosmetic |
+| `[M]` | Several steps or uncertain | Full workflow, in feature-complete slices |
+| `[L]` | Auth, data migration or deletion, secrets or config, public interface, concurrency | Full workflow and a `review-audit` in a fresh context |
+
+## Token budget
+
+| Where | Rule |
+| :--- | :--- |
+| `AGENTS.md` | No filler (Zero Fluff); `git diff --stat`, search or a line range before a whole file (Diff-First); test output trimmed to the final count and failure lines |
+| `security-audit` | Without a path, reviews the changed files (the whole workspace on a clean tree); searches for entrypoints and sinks before reading line ranges |
+| `memory` | `context` prints a capped recall; an entry's file is opened only when the search snippet is not enough |
+| `review-audit` | Drops to `low` for a small diff without DB, API or high-risk changes; leaves lockfiles and snapshots out of the diff; re-reads only the lines around a finding; one line per finding |
+
 ## Project structure
 
 | Path | Purpose |
