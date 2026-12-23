@@ -120,22 +120,38 @@ const c = process.stdout.isTTY
   ? { reset: "\x1b[0m", bold: "\x1b[1m", green: "\x1b[32m", cyan: "\x1b[36m", dim: "\x1b[2m" }
   : { reset: "", bold: "", green: "", cyan: "", dim: "" };
 
-const PROFILES = ["core", "full"];
+const PROFILES = ["core", "daily-core", "full"];
 
 /**
- * Skill folders omitted by the "core" profile (profile-extras.txt).
+ * Skill folders a profile omits: "core" skips every one of profile-extras.txt, "daily-core" the same
+ * ones except memory, "full" none.
  * @param {string} profile
  * @returns {Set<string>}
  */
 function excludedSkills(profile) {
-  if (profile !== "core") return new Set();
+  if (profile === "full") return new Set();
   const text = fs.readFileSync(path.join(PKG_ROOT, "profile-extras.txt"), "utf8");
-  return new Set(
+  const extras = new Set(
     text
       .replace(/\r/g, "")
       .split("\n")
       .filter((line) => line.trim() !== "" && !line.startsWith("#")),
   );
+  if (profile === "daily-core") extras.delete("memory");
+  return extras;
+}
+
+/**
+ * A profile filters what is copied but removes nothing, so report the skipped skills an earlier
+ * install left behind: they still cost standing tokens.
+ *
+ * @param {string} dest    Deployed skills directory
+ * @param {Set<string>} exclude
+ */
+function reportLeftovers(dest, exclude) {
+  const left = [...exclude].filter((name) => fs.existsSync(path.join(dest, name, "SKILL.md")));
+  if (left.length === 0) return;
+  console.log(`  ! ${dest}: quedan skills fuera del perfil (${left.join(", ")}); siguen gastando contexto. Bórralas a mano si no las usas.`);
 }
 
 /**
@@ -306,8 +322,10 @@ function deployTarget(t, exclude = new Set()) {
       else if (kind === "settings-hook") mergeHook(from, to);
       else if (kind === "opencode-permission") mergePermission(from, to);
       else {
-        copyDir(from, to, src === "skills" ? exclude : new Set());
+        const skipped = src === "skills" ? exclude : new Set();
+        copyDir(from, to, skipped);
         retireStale(src, to);
+        reportLeftovers(to, skipped);
       }
     }
     const label = t.base.replace(process.env.LAH_FAKE_HOME || os.homedir(), "~");
@@ -424,7 +442,8 @@ Flags:
   -g, --global    Desplegar en carpetas de usuario (~/)
   --all           Todos los entornos soportados (comportamiento por defecto)
   --auto          Solo los entornos cuyas carpetas existen; si no hay ninguna, todos
-  --profile <p>   core = sin skills extra (ver profile-extras.txt) | full (por defecto)
+  --profile <p>   core = sin skills extra (ver profile-extras.txt) | daily-core = core más memory
+                  | full (por defecto). Un perfil no borra skills ya instaladas
   --guard         Con --global: instala el guard (hook de Claude Code, permisos de OpenCode, extensión de Pi y reglas de Codex) que bloquea
                   secretos y comandos destructivos. Ejecuta código en el agente: es opt-in
   --memory-hook   Con --global: instala los hooks de Claude Code que leen la memoria al iniciar y piden guardar un

@@ -280,6 +280,13 @@ test("--memory-hook refuses --profile core, which omits the memory skill", () =>
   assert.strictEqual(fs.existsSync(path.join(home, ".claude")), false);
 });
 
+test("--memory-hook accepts --profile daily-core, which keeps the memory skill", () => {
+  const home = tmpDir();
+  const res = runCli(["--global", "--memory-hook", "--profile", "daily-core"], home);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.ok(fs.existsSync(path.join(home, ".claude", "skills", "memory", "scripts", "mem.js")));
+});
+
 test("install.sh refuses --memory-hook without --global and with --profile core", () => {
   for (const args of [["--local", "--memory-hook"], ["--global", "--memory-hook", "--profile", "core"]]) {
     const dir = tmpDir();

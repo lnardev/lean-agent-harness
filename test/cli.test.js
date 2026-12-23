@@ -263,7 +263,7 @@ test("profile full is the default and an unknown profile is rejected", () => {
   for (const skill of EXTRA_SKILLS) assert.ok(fs.existsSync(path.join(cwd, ".claude", "skills", skill)), skill);
   const bad = run("--profile", "huge");
   assert.notStrictEqual(bad.status, 0);
-  assert.match(bad.stderr, /Perfil desconocido.*core.*full/s);
+  assert.match(bad.stderr, /Perfil desconocido.*core \| daily-core \| full/s);
 });
 
 test("each SKILL.md stays within 3000 bytes and every referenced file ships", () => {
@@ -400,6 +400,8 @@ test("security-audit owns the scan scope; there is no separate code-audit wrappe
   const audit = fs.readFileSync(path.join(PKG_ROOT, "skills", "security-audit", "SKILL.md"), "utf8");
   assert.match(audit, /## Scope/, "security-audit: scope section");
   assert.match(audit, /node_modules/, "security-audit: skip list");
+  assert.match(audit, /`git status --short -uall` \(staged, unstaged and untracked\)/, "security-audit: no changed file is left out");
+  assert.match(audit, /clean tree, the whole workspace/, "security-audit: a clean tree still has a target");
 });
 
 test("security-audit verifies findings, reports an exploit scenario and keeps its exclusions in a reference", () => {
@@ -1858,6 +1860,7 @@ const WRAPPER_ARGS = [
   [["--local"], "[--auto][--local]"],
   [["-g", "--all"], "[-g][--all]"],
   [["--profile", "core"], "[--auto][--global][--profile][core]"],
+  [["--profile", "daily-core"], "[--auto][--global][--profile][daily-core]"],
   [["--guard"], "[--auto][--guard]"],
   [["--memory-hook"], "[--auto][--memory-hook]"],
   [["--global", "--auto", "two words", ""], "[--global][--auto][two words][]"],
@@ -2050,4 +2053,55 @@ test("plan-flow sizes only clear tasks as Inline and keeps manifest reading for 
   assert.doesNotMatch(sizeGate, /skip the rest/, "Inline still reads the manifest");
   const glossary = fs.readFileSync(path.join(PKG_ROOT, "GLOSSARY.md"), "utf8");
   assert.match(glossary, /\| \*\*Assumptions\*\* \|/, "the glossary defines Assumptions");
+});
+
+test("AGENTS.md states the saving rules and sizes work as [S], [M] or [L]", () => {
+  assert.match(agentsMd, /\*\*Zero Fluff:\*\* No greetings, .*prompt echo/);
+  assert.match(agentsMd, /\*\*Diff-First:\*\* .*`git diff --stat`, `rg`\/`grep` or a line range/);
+  assert.match(agentsMd, /\*\*Evidence:\*\*.*final count and exact failure lines/);
+  const small = agentsMd.match(/\*\*`\[S\]`[^\n]*/)?.[0] ?? "";
+  assert.match(small, /≤ 2 files, no schema, API or high-risk change/, "[S] excludes risky work");
+  assert.match(small, /skip `plan-flow`, RED → GREEN/i, "[S] takes the fast path");
+  assert.match(small, /cosmetic: just edit/, "a cosmetic edit needs no RED");
+  assert.match(agentsMd, /\*\*`\[M\]`/);
+  assert.match(agentsMd, /\*\*`\[L\]`[^\n]*auth\/authz[^\n]*fresh-context `review-audit`/);
+});
+
+test("plan-flow sizes with the [S] tag of AGENTS.md instead of restating its thresholds", () => {
+  const plan = fs.readFileSync(path.join(PKG_ROOT, "skills", "plan-flow", "SKILL.md"), "utf8");
+  const sizeGate = plan.match(/2\. \*\*Size gate:\*\*[^\n]*/)?.[0] ?? "";
+  assert.match(sizeGate, /`\[S\]` \(`AGENTS\.md` § 2\)/);
+  assert.doesNotMatch(sizeGate, /30 lines|1 file/);
+});
+
+const DAILY_SKIPPED = ["impeccable", "humanizer", "diagram-design", "db-migration"];
+
+for (const mode of ["local", "global"]) {
+  test(`profile daily-core keeps memory and day and skips the other extras (${mode})`, () => {
+    const root = tmpDir();
+    const cli = runCliGuard([`--${mode}`, "--profile", "daily-core"], root);
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    for (const dir of [".claude", ".agents", ".commandcode"]) {
+      for (const skill of DAILY_SKIPPED) assert.strictEqual(fs.existsSync(path.join(root, dir, "skills", skill)), false, `${dir}: ${skill}`);
+      for (const skill of ["memory", "day", "testing", "plan-flow"]) assert.ok(fs.existsSync(path.join(root, dir, "skills", skill, "SKILL.md")), `${dir}: ${skill}`);
+    }
+    assert.doesNotMatch(cli.stdout, /fuera del perfil/, "a clean install has nothing to report");
+  });
+}
+
+test("a smaller profile reports the skills still installed and deletes none", () => {
+  const root = tmpDir();
+  const own = path.join(root, ".claude", "skills", "humanizer", "SKILL.md");
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, "my own humanizer\n");
+  assert.strictEqual(runCliGuard(["--local", "--profile", "daily-core"], root).stdout.match(/fuera del perfil \(([^)]*)\)/)?.[1], "humanizer");
+  assert.strictEqual(fs.readFileSync(own, "utf8"), "my own humanizer\n");
+  assert.strictEqual(runCliGuard(["--local"], root).status, 0);
+  const cli = runCliGuard(["--local", "--profile", "core"], root);
+  assert.strictEqual(cli.status, 0, cli.stderr);
+  const warning = cli.stdout.split("\n").find((line) => line.includes(path.join(".claude", "skills"))) ?? "";
+  assert.deepStrictEqual(warning.match(/fuera del perfil \(([^)]*)\)/)?.[1].split(", ").sort(), [...EXTRA_SKILLS].sort());
+  assert.match(warning, /siguen gastando contexto/);
+  for (const skill of EXTRA_SKILLS) assert.ok(fs.existsSync(path.join(root, ".claude", "skills", skill, "SKILL.md")), `${skill} must survive`);
+  assert.doesNotMatch(runCliGuard(["--local"], root).stdout, /fuera del perfil/, "full skips nothing");
 });

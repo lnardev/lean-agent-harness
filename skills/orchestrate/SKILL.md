@@ -18,13 +18,13 @@ Task: the arguments (default: every pending slice, in order). A named slice runs
 Before editing, forecast the slice's added + deleted lines. Above 400 changed lines, split the slice into smaller work units, or report the overage with its reason. Never shrink the diff by deleting tests, docs or comments, or by compressing code.
 
 ## Per slice (strictly sequential, only the slice's files)
-1. Load the skills the slice names; skip any that are not installed.
+1. Read only the slice's scoped files (line ranges first). Load the skills the slice names; skip any that are not installed.
 2. **Feature:** RED (write/run the test, log the failure) → GREEN (minimal implementation) → REFACTOR (strict typing, no dead code, names match `GLOSSARY.md`).
 3. **Defect:** follow the `diagnosing-bugs` skill.
 
 ## Definition of Done (all required before `- [x]`)
 * Compiler/linters: 0 errors, 0 new warnings.
-* Target tests pass; **quote the exact terminal summary line**.
+* Target tests pass (`<cmd> 2>&1 | tail -n 30`); **quote the exact terminal summary line**.
 * No debug residue (`console.log`, `print`, `debugger`).
 * `git status` shows no unrelated files (earlier slices of this plan are related).
 * Every **Acceptance** item holds; high risk: **Compatibility** tests pass, **Release rollback** still fits the diff.

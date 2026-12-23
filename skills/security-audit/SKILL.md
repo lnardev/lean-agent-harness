@@ -5,38 +5,30 @@ description: Static and architectural security review for injection, auth bypass
 
 # Security Audit
 
-Inspect the codebase for concrete security defects where an untrusted principal crosses a real trust boundary or abuses application logic.
+Inspect code for concrete security defects where an untrusted principal crosses a real trust boundary or abuses application logic.
 
-## Scope
-
-The given path, else the whole workspace. Skip `.git`, `node_modules`, `.env*`, vendored code and binaries.
+## Scope & Discovery (Token Budget)
+- **Target:** given path; else the files in `git status --short -uall` (staged, unstaged and untracked); clean tree, the whole workspace.
+- **Skip:** `.git`, `node_modules`, `.env*`, lockfiles, vendored code, binaries.
+- **Search-First:** use `rg`/`grep` to locate entrypoints and dangerous sinks before reading files; read only relevant line ranges (±20 lines).
 
 ## Audit Vectors
-
-1. **Authentication & Authorization:** Missing guards on routes/handlers, broken object-level authorization (IDOR), privilege escalation, unsafe token/session handling.
-2. **Input Validation & Injection:** Raw SQL/NoSQL queries, unsanitized command execution (`os/exec`, `eval`), unescaped template rendering (XSS), path traversal (`../`).
-3. **Secrets & Configurations:** Hardcoded API keys, exposed `.env` values, secrets leaked in logs or error traces, weak CORS policies, insecure crypto defaults.
-4. **Data Boundaries & Deserialization:** Insecure deserialization, mass assignment vulnerabilities, improper SSRF protections on external fetches.
-5. **Supply Chain & Dependencies:** Known CVEs reported by the project's auditor, deprecated packages, unsafe imports.
-6. **Data Exposure:** PII or secrets in logs, API responses leaking fields, debug information in production.
+1. **Auth & Authz:** Missing route/handler guards, IDOR, privilege escalation, unsafe token/session handling.
+2. **Input & Injection:** Raw SQL/NoSQL, unsanitized command execution (`os/exec`, `eval`), unescaped templates (XSS), path traversal (`../`).
+3. **Secrets & Config:** Hardcoded keys, exposed `.env`, secrets in logs/traces, weak CORS, insecure crypto defaults.
+4. **Data Boundaries:** Insecure deserialization, mass assignment, missing SSRF guards on external fetches.
+5. **Supply Chain:** Known CVEs from the project's auditor, deprecated packages, unsafe imports.
+6. **Data Exposure:** PII/secrets in logs, over-exposed API fields, debug info in production.
 
 ## Verification
-
-Verify pass: for each candidate, re-read the code and trace the data from the untrusted source to the sensitive sink. Give it a confidence from 1 to 10 and drop anything below 8. Apply `references/exclusions.md` before reporting. Subagents may verify findings in parallel; without them, verify sequentially and say so.
-
-## Reporting Standard
-
-Per finding:
-- **Location:** file path and line range.
-- **Vulnerability:** classification and mechanism of failure.
-- **Severity:** Critical, High, Medium or Low, with the concrete blast radius.
-- **Exploit Scenario:** the attacker's steps from untrusted input to impact. No path, no finding.
-- **Surgical Fix:** minimal diff or exact remediation.
+Verify pass: trace each candidate from untrusted source to sensitive sink (re-read cited lines only). Score confidence 1–10; drop anything < 8. Apply `references/exclusions.md` before reporting. Verify in parallel with subagents if available; else sequentially and state it. No concrete exploit path = no finding.
 
 ## Output Format
+Compact Markdown matrix, followed only by Exploit Scenario + surgical fix per row (zero filler):
 
-A Markdown matrix, then the exploit scenarios:
-
-| Severity | Category | File:Line | Description | Remediation |
+| # | Severity | Category | File:Line | Blast Radius |
 | :--- | :--- | :--- | :--- | :--- |
-| High | Injection | `server/db.go:45` | Unsanitized query input | Use parameterized query |
+| 1 | High | Injection | `server/db.go:45` | Full DB read via unsanitized input |
+
+**1. Exploit Scenario:** `<untrusted input → sink → impact>`
+**Fix:** `<minimal diff or exact remediation>`

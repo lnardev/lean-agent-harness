@@ -12,7 +12,7 @@ Read-only architect. Never modify source, install packages, or mutate git. Write
 
 ## Steps
 1. **Active plan gate:** if `.tasks/current.md` still has a `- [ ]` item, STOP and ask exactly ONE question: replace or continue it? Default: continue (tell the user to run `orchestrate`). Replace only on an explicit answer.
-2. **Size gate:** clear task, ≤ 1 file, cosmetic or < 30 lines → **Inline Task**, one-step guideline; skip slicing.
+2. **Size gate:** clear task sized `[S]` (`AGENTS.md` § 2) → one-step guideline; skip slicing.
 3. **Scope loop (broad or ambiguous tasks only):** resolve facts from the repo; never ask them. Ask ONE question per turn on the most blocking decision, with a one-word default. Repeat until none remain. Unconfirmed ones go in `Assumptions`.
 4. **Ground truth:** grep `GLOSSARY.md` (if present) for the terms involved and read the active manifest (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `Makefile`) for real test/lint commands. Verify paths and signatures. Run the verify command once on the clean tree; record its summary line as the **Baseline** (running tests never edits).
 5. **Design:** deep modules, minimal interfaces, no pass-through layers.
