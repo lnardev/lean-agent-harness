@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-23
+
 ### Added
 
 - `--profile daily-core`: like `core`, plus the `memory` skill. Every profile now lists the skipped skills that an earlier install left behind, and deletes none.
