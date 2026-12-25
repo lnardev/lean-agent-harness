@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # orchestrate — Orchestrator role
 
-Task: the arguments (default: every pending slice, in order). A named slice runs alone; one already marked `- [x]` is reported, not rerun.
+Task: the arguments (default: only the next pending slice; `all` runs every pending slice, in order). A named slice runs alone; one already marked `- [x]` is reported, not rerun.
 
 ## Preconditions
 1. `.tasks/current.md` has a `- [ ]` item. If not, halt and ask the user to run `plan-flow` first.
@@ -30,9 +30,9 @@ Before editing, forecast the slice's added + deleted lines. Above 400 changed li
 * Every **Acceptance** item holds; high risk: **Compatibility** tests pass, **Release rollback** still fits the diff.
 
 ## Stops
-After each `- [x]` continue. The run ends, saying why, at: a failed DoD (Circuit Breaker from `AGENTS.md`, reverting only this slice's files), a forecast above 400 changed lines, or precondition 3 (ask for `commit`).
+Without `all`, the run ends after one slice. With it, continue after each `- [x]`. Either run ends early, saying why, at: a failed DoD (Circuit Breaker from `AGENTS.md`, reverting only this slice's files), a forecast above 400 changed lines, or precondition 3 (ask for `commit`).
 
 ## Slice report
 After each `- [x]`, print one row per slice as in `references/slice-report.md`.
 
-Mark `- [x]` and advance. When the run ends, save the session summary with the `memory` skill (if installed), list the slices that remain `- [ ]`, then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it.
+Mark `- [x]`; with `all`, advance. When the run ends, save the session summary with the `memory` skill (if installed), list the slices that remain `- [ ]` (after `commit`, `orchestrate` runs the next), then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it. Say to do so in a fresh session (e.g. `/clear`).

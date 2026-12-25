@@ -5,6 +5,9 @@
  * Registers the lah guard hook in a Claude Code settings.json without touching anything else.
  * Used by bin/cli.js (require) and install.sh (`node merge-settings.js <hook.json> <settings.json>`).
  *
+ * A registered entry is rewritten only to replace a matcher an earlier version shipped (`replaces`),
+ * and only when it holds no hook of the user.
+ *
  * A settings.json whose `hooks` have an unexpected shape is never modified (see json-config.js for
  * the invalid-JSON and backup rules).
  */
@@ -13,12 +16,12 @@ const fs = require("node:fs");
 const { isObject, readJsonObject, writeJsonObject } = require("../json-config.js");
 
 /**
- * @param {string} hookPath JSON file with {event, entry}
+ * @param {string} hookPath JSON file with {event, entry, replaces?}
  * @param {string} settingsPath
  * @returns {boolean} true when settings.json was written
  */
 function mergeHook(hookPath, settingsPath) {
-  const { event, entry } = JSON.parse(fs.readFileSync(hookPath, "utf8"));
+  const { event, entry, replaces = [] } = JSON.parse(fs.readFileSync(hookPath, "utf8"));
   const { raw, value: settings } = readJsonObject(settingsPath);
 
   const hooks = settings.hooks ?? {};
@@ -28,10 +31,16 @@ function mergeHook(hookPath, settingsPath) {
   }
 
   const command = entry.hooks[0].command;
-  const registered = entries.some((existing) => Array.isArray(existing?.hooks) && existing.hooks.some((hook) => hook?.command === command));
-  if (registered) return false;
+  const isOurs = (hook) => hook?.command === command;
+  const holdsOurs = (existing) => Array.isArray(existing?.hooks) && existing.hooks.some(isOurs);
+  const isOutdated = (existing) => holdsOurs(existing) && replaces.includes(existing.matcher) && existing.hooks.every(isOurs);
+  const registered = entries.some(holdsOurs);
+  if (registered && !entries.some(isOutdated)) return false;
 
-  writeJsonObject(settingsPath, raw, { ...settings, hooks: { ...hooks, [event]: [...entries, entry] } });
+  const next = registered
+    ? entries.map((existing) => (isOutdated(existing) ? { ...existing, matcher: entry.matcher } : existing))
+    : [...entries, entry];
+  writeJsonObject(settingsPath, raw, { ...settings, hooks: { ...hooks, [event]: next } });
   return true;
 }
 

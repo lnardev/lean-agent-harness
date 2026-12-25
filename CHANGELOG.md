@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- **Behavior change:** `orchestrate` without arguments runs only the next pending slice; `orchestrate all` runs every pending slice, as the default did before.
+- `plan-flow` and `orchestrate` end by asking for a fresh session (e.g. `/clear`) before the next phase; `review-audit` asks for `commit` in the same session.
+
+### Fixed
+
+- `--memory-hook` loads the memory after `/clear` too. Reinstalling with it updates the matcher an earlier version registered; a matcher you changed is left alone.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

@@ -8,16 +8,16 @@ disable-model-invocation: true
 # plan-flow — Planner role
 
 Task: the arguments. With none, the pending tasks of `plan.md` (project root); if it has none, ask what to plan.
-Read-only architect. Never modify source, install packages, or mutate git. Write only `.tasks/current.md`.
+Read-only: never modify source, install packages or mutate git. Write only `.tasks/current.md`.
 
 ## Steps
 1. **Active plan gate:** if `.tasks/current.md` still has a `- [ ]` item, STOP and ask exactly ONE question: replace or continue it? Default: continue (tell the user to run `orchestrate`). Replace only on an explicit answer.
 2. **Size gate:** clear task sized `[S]` (`AGENTS.md` § 2) → one-step guideline; skip slicing.
-3. **Scope loop (broad or ambiguous tasks only):** resolve facts from the repo; never ask them. Ask ONE question per turn on the most blocking decision, with a one-word default. Repeat until none remain. Unconfirmed ones go in `Assumptions`.
+3. **Scope loop (broad or ambiguous tasks only):** take facts from the repo, not the user. Ask ONE question per turn on the most blocking decision, with a one-word default. Stop when none remain. Unconfirmed ones go in `Assumptions`.
 4. **Ground truth:** grep `GLOSSARY.md` (if present) for the terms involved and read the active manifest (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `Makefile`) for real test/lint commands. Verify paths and signatures. Run the verify command once on the clean tree; record its summary line as the **Baseline** (running tests never edits).
 5. **Design:** deep modules, minimal interfaces, no pass-through layers.
 6. **Slice:** feature-complete units (migration + model + service + tests). Each defines its RED first and names its skills (`testing`, `security-audit`, `diagnosing-bugs`; `db-migration`, `impeccable` if installed). List at most five edge cases the requirement implies that no RED covers (inputs, states, environments); each gets its own test in RED.
-7. **Persist** the plan in `.tasks/current.md`, in the user's language (same headings), then tell the user to run `orchestrate`.
+7. **Persist** the plan in `.tasks/current.md`, in the user's language (same headings), then tell the user to start a fresh session (e.g. `/clear`) and run `orchestrate`.
 
 ## Output format
 ```markdown

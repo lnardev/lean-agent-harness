@@ -234,7 +234,7 @@ npx lean-agent-harness --global --guard
 <details>
 <summary><b>Memory hooks (opt-in, Claude Code)</b></summary>
 
-`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the `full` or `daily-core` profile, and merges into `~/.claude/settings.json` like the guard.
+`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context` (at start, on resume, after `/clear` and after compaction; reinstall with this flag to update an older hook), and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the `full` or `daily-core` profile, and merges into `~/.claude/settings.json` like the guard.
 
 ```bash
 npx lean-agent-harness --global --memory-hook
@@ -250,11 +250,13 @@ Every skill is a folder with a `SKILL.md`. Skills marked `(extra)` are skipped b
 
 Meant to be called by you, in this order. `day` and `test-app` are optional: nothing waits for them. `orchestrate` recommends `test-app` when runnable behaviour changed.
 
+Start a fresh session (e.g. `/clear`) after `plan-flow` and after `orchestrate`: the next phase reads `.tasks/current.md` and the diff, not the history, so it stops paying to re-read it. It also suits a [model per stage](#model-per-stage), since changing model mid-session rewrites the prompt cache. `review-audit`, `commit` and `pull-request` stay in one session, because `pull-request` needs the verdict.
+
 | Skill | What it does | Use when |
 | :--- | :--- | :--- |
 | [`day`](skills/day/SKILL.md) | Optional: plans the day as at most 3 sized tasks, and closes it with `eod` | You start or end a work day |
 | [`plan-flow`](skills/plan-flow/SKILL.md) | Reads the code and writes a slice plan to `.tasks/current.md` | A change needs a plan before any code |
-| [`orchestrate`](skills/orchestrate/SKILL.md) | Builds the plan slice by slice with RED, GREEN, REFACTOR and a Definition of Done | A plan has pending slices |
+| [`orchestrate`](skills/orchestrate/SKILL.md) | Builds the next pending slice (`all`: every one) with RED, GREEN, REFACTOR and a Definition of Done | A plan has pending slices |
 | [`test-app`](skills/test-app/SKILL.md) | Optional: runs the application and tests how it behaves, with evidence | You want to see it working, at any point |
 | [`review-audit`](skills/review-audit/SKILL.md) | Audits the uncommitted diff and records the hash it judged | The slices are done and nothing is committed |
 | [`commit`](skills/commit/SKILL.md) | Runs the quality gates and creates a Conventional Commit | The review approved the diff |
