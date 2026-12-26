@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-25
+
 ### Added
 
 - `lah doctor`: a read-only diagnosis of what each Claude Code session loads (duplicated rules and skills, standing description bytes, skills that differ from the package, a memory hook that misses `/clear`).
