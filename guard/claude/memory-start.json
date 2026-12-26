@@ -1,7 +1,8 @@
 {
   "event": "SessionStart",
+  "replaces": ["startup|resume|compact"],
   "entry": {
-    "matcher": "startup|resume|compact",
+    "matcher": "startup|resume|clear|compact",
     "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/skills/memory/scripts/mem.js\" context" }]
   }
 }

@@ -51,3 +51,20 @@ test("mergeHook treats hooks: null as no hooks, registers the entry and backs th
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(settingsPath, "utf8")), { model: "opus", hooks: { PreToolUse: [ENTRY] } });
   assert.strictEqual(fs.readFileSync(`${settingsPath}.bak`, "utf8"), '{"model":"opus","hooks":null}');
 });
+
+const OURS = { type: "command", command: "echo lah" };
+
+for (const [label, existing] of [
+  ["a matcher the user chose", { matcher: "Edit", hooks: [OURS] }],
+  ["no matcher", { hooks: [OURS] }],
+  ["an old matcher shared with a hook of the user", { matcher: "Old", hooks: [OURS, { type: "command", command: "echo mine" }] }],
+]) {
+  test(`mergeHook leaves a registered entry with ${label} untouched`, () => {
+    const settings = JSON.stringify({ hooks: { PreToolUse: [existing] } });
+    const { hookPath, settingsPath } = arrange(settings);
+    fs.writeFileSync(hookPath, JSON.stringify({ event: "PreToolUse", entry: ENTRY, replaces: ["Old"] }));
+
+    assert.strictEqual(mergeHook(hookPath, settingsPath), false);
+    assert.strictEqual(fs.readFileSync(settingsPath, "utf8"), settings);
+  });
+}

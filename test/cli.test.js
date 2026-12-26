@@ -317,8 +317,8 @@ test("orchestrate runs every pending slice by default and names each stop condit
   const text = fs.readFileSync(path.join(PKG_ROOT, "skills", "orchestrate", "SKILL.md"), "utf8");
   const section = (heading) => text.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 
-  assert.doesNotMatch(text, /default: the first pending slice/, "a run no longer ends after one slice");
-  assert.match(text, /every pending slice, in order/, "default: all pending slices");
+  assert.match(text, /default: every pending slice, in order/, "default: all pending slices");
+  assert.doesNotMatch(text, /default: only the next pending slice/, "a run does not end after one slice");
   assert.match(text, /named slice runs alone/, "an argument still selects one slice");
   assert.match(text, /already marked `- \[x\]`.*not rerun/, "a finished slice is reported, not rerun");
 

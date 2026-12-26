@@ -441,3 +441,19 @@ test("day eod keeps only real pending tasks and saves at most three bullets", ()
   };
   assert.deepStrictEqual(Object.keys(rules).filter((rule) => !rules[rule].test(close)), []);
 });
+
+test("only plan-flow suggests a fresh session before the next phase", () => {
+  assert.match(body("plan-flow"), /tell the user to start a fresh session \(e\.g\. `\/clear`\) and run `orchestrate`/);
+  assert.doesNotMatch(body("orchestrate"), /fresh session|\/clear/);
+});
+
+test("review-audit, commit and pull-request stay in one session, which holds the verdict", () => {
+  assert.match(body("review-audit"), /say `commit`, in this session \(`pull-request` needs the verdict\)/);
+  for (const name of ["review-audit", "commit", "pull-request"]) assert.doesNotMatch(body(name), /\/clear/, name);
+});
+
+test("the handover leaves a fresh session what it needs: the plan file and the way to the next slice", () => {
+  assert.match(body("review-audit"), /the diff fulfils the `\.tasks\/current\.md` slice/);
+  const closing = body("orchestrate").trimEnd().split("\n").pop();
+  assert.match(closing, /after `commit`, `orchestrate` runs the rest/);
+});

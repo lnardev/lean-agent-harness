@@ -254,6 +254,30 @@ test("--global --memory-hook deploys the Stop hook and registers SessionStart an
   assert.strictEqual(entriesFor(settings, "SessionStart", START_COMMAND), 1);
 });
 
+test("the memory is loaded at session start, resume, /clear and compaction", () => {
+  const home = tmpDir();
+  assert.strictEqual(runCli(["--global", "--memory-hook"], home).status, 0);
+  const [entry] = readSettings(home).hooks.SessionStart;
+  assert.strictEqual(entry.matcher, "startup|resume|clear|compact");
+  assert.deepStrictEqual(Object.keys(entry).sort(), ["hooks", "matcher"], "only hook settings reach settings.json");
+});
+
+test("reinstalling over the matcher an earlier version registered leaves one entry that covers /clear", () => {
+  const home = tmpDir();
+  const file = path.join(home, ".claude", "settings.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const foreign = { matcher: "startup", hooks: [{ type: "command", command: "echo mine" }] };
+  const old = { matcher: "startup|resume|compact", hooks: [{ type: "command", command: START_COMMAND }] };
+  fs.writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [foreign, old] } }));
+
+  assert.strictEqual(runCli(["--global", "--memory-hook"], home).status, 0);
+  const installed = fs.readFileSync(file, "utf8");
+  assert.deepStrictEqual(readSettings(home).hooks.SessionStart, [foreign, { ...old, matcher: "startup|resume|clear|compact" }]);
+
+  assert.strictEqual(runCli(["--global", "--memory-hook"], home).status, 0);
+  assert.strictEqual(fs.readFileSync(file, "utf8"), installed, "a second reinstall changes nothing");
+});
+
 test("--memory-hook is idempotent and keeps the guard hook of --guard", () => {
   const home = tmpDir();
   assert.strictEqual(runCli(["--global", "--guard", "--memory-hook"], home).status, 0);

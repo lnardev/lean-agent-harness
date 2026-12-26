@@ -71,6 +71,10 @@ The choice is saved in `~/.config/lah/models.json` and written as the `model:` l
 | CommandCode | Not verified | Its docs list a `model` field and do not say how it behaves. |
 | Codex, Pi | No | Skills have no model field. Choose it per session, for example `codex --profile <name>`. |
 
+## Diagnosis
+
+`lah doctor` (or `npx lean-agent-harness doctor`) reports what each Claude Code session loads from `~/.claude` and from the current project: harness rules loaded twice, skills installed in both places, the bytes of the skill descriptions that are always in context (with the five largest), installed skills that differ from the package and a memory hook that does not run after `/clear`. Each warning comes with an action. It only reads: nothing is changed, and it exits 1 only when a file cannot be read.
+
 ## Quick start
 
 Requires Node.js 24 or later, with `npx` or with `curl` (24.22.2 or the latest 24.x recommended). Older versions are past or near end of life and get an `EBADENGINE` warning.
@@ -234,7 +238,7 @@ npx lean-agent-harness --global --guard
 <details>
 <summary><b>Memory hooks (opt-in, Claude Code)</b></summary>
 
-`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context`, and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the `full` or `daily-core` profile, and merges into `~/.claude/settings.json` like the guard.
+`--global --memory-hook` makes the `memory` skill run without being asked: a `SessionStart` hook prints `context` (at start, on resume, after `/clear` and after compaction; reinstall with this flag to update an older hook), and a `Stop` hook asks the agent to save a `session-summary` when the repository changed since the last request, at most once every 30 minutes, new commits included (`LAH_MEMORY_INTERVAL_MS` changes the interval) (state kept under `~/.claude/hooks/lah-memory/state/`, never inside your project). A hook has no model, so the agent writes the summary; it never runs outside a git repository. Requires `--global` and the `full` or `daily-core` profile, and merges into `~/.claude/settings.json` like the guard.
 
 ```bash
 npx lean-agent-harness --global --memory-hook
@@ -249,6 +253,8 @@ Every skill is a folder with a `SKILL.md`. Skills marked `(extra)` are skipped b
 ### Workflow
 
 Meant to be called by you, in this order. `day` and `test-app` are optional: nothing waits for them. `orchestrate` recommends `test-app` when runnable behaviour changed.
+
+Optionally, start a fresh session (e.g. `/clear`) after `plan-flow`: `orchestrate` reads `.tasks/current.md`, not the history, so it stops paying to re-read it. It also suits a [model per stage](#model-per-stage), since changing model mid-session rewrites the prompt cache. `review-audit`, `commit` and `pull-request` stay in one session, because `pull-request` needs the verdict.
 
 | Skill | What it does | Use when |
 | :--- | :--- | :--- |

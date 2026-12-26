@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `lah doctor`: a read-only diagnosis of what each Claude Code session loads (duplicated rules and skills, standing description bytes, skills that differ from the package, a memory hook that misses `/clear`).
+
+### Changed
+
+- `plan-flow` ends by suggesting a fresh session (e.g. `/clear`) before `orchestrate`; `review-audit` asks for `commit` in the same session.
+
+### Fixed
+
+- `--memory-hook` loads the memory after `/clear` too. Reinstalling with it updates the matcher an earlier version registered; a matcher you changed is left alone.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

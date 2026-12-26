@@ -35,4 +35,4 @@ After each `- [x]` continue. The run ends, saying why, at: a failed DoD (Circuit
 ## Slice report
 After each `- [x]`, print one row per slice as in `references/slice-report.md`.
 
-Mark `- [x]` and advance. When the run ends, save the session summary with the `memory` skill (if installed), list the slices that remain `- [ ]`, then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it.
+Mark `- [x]` and advance. When the run ends, save the session summary with the `memory` skill (if installed), list the slices that remain `- [ ]` (after `commit`, `orchestrate` runs the rest), then ask the user to run `review-audit` and, if runnable behaviour changed, recommend `test-app` (optional, if installed) before it.

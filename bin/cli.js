@@ -22,6 +22,7 @@ const { version } = require("../package.json");
 const { mergeHook } = require("../guard/claude/merge-settings.js");
 const { mergePermission } = require("../guard/opencode/merge-permission.js");
 const { runModels, applyModels } = require("./models.js");
+const { runDoctor } = require("./doctor.js");
 
 const PKG_ROOT = path.resolve(__dirname, "..");
 
@@ -436,6 +437,7 @@ Uso:
   npx lean-agent-harness --global   Instalar en el home del usuario (~/.claude, ...)
   lean | lah                        Alias si se instaló globalmente
   lah models                        Ver o fijar el modelo de cada fase (lah models set <fase> <modelo>)
+  lah doctor                        Diagnosticar lo que carga cada sesión de Claude Code (solo lectura)
 
 Flags:
   -l, --local     Desplegar en el proyecto actual (comportamiento por defecto)
@@ -466,6 +468,14 @@ function main(argv) {
   }
 
   if (argv[0] === "models") return runModels(argv.slice(1), process.env.LAH_FAKE_HOME || os.homedir());
+  if (argv[0] === "doctor") {
+    if (argv.length > 1) {
+      console.error("doctor no admite argumentos. Usa: lah doctor");
+      return 1;
+    }
+    const home = process.env.LAH_FAKE_HOME || os.homedir();
+    return runDoctor({ home, cwd: process.env.LAH_FAKE_CWD || process.cwd(), pkgRoot: PKG_ROOT });
+  }
 
   let profile = "full";
   const rest = [...argv];
