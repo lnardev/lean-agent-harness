@@ -30,6 +30,7 @@
         <a href="#workflow">Workflow</a>
         <a href="#skills">Skills</a>
         <a href="#memory">Memory</a>
+        <a href="#guard">Guard</a>
         <a href="#install">Install</a>
         <a href="https://github.com/lnardev/lean-agent-harness">GitHub</a>
       </nav>
@@ -257,9 +258,40 @@ Why: refresh tokens carry the session.</code></pre>
       </div>
     </section>
 
+    <section id="guard" aria-labelledby="guard-title">
+      <div class="wrap">
+        <p class="number">04 · Guard</p>
+        <h2 id="guard-title">Rules the agent cannot skip.</h2>
+        <p class="intro"><code>AGENTS.md</code> is advice the model may ignore. The opt-in <code>--guard</code> flag adds checks that the tool itself applies to the commands it recognizes. It needs <code>--global</code>.</p>
+        <div class="recall">
+          <dl class="verbs">
+            <div>
+              <dt><code>deny</code></dt>
+              <dd>Access to secret files: <code>.env</code> (not <code>.env.example</code>), private keys, <code>.ssh/</code>, <code>.netrc</code> and cloud credentials.</dd>
+            </div>
+            <div>
+              <dt><code>ask</code></dt>
+              <dd>The agent asks you first before <code>rm -r</code>, <code>sudo</code>, <code>git reset --hard</code>, a forced push and other destructive commands.</dd>
+            </div>
+            <div>
+              <dt><code>sql</code></dt>
+              <dd>In Claude Code and Pi, it also asks before <code>DROP</code>, <code>TRUNCATE</code> or a <code>DELETE</code> without a simple <code>WHERE column = value</code>, sent through a database client.</dd>
+            </div>
+          </dl>
+          <div>
+            <div class="command">
+              <pre data-copy><code>npx lean-agent-harness --global --guard</code></pre>
+            </div>
+            <p class="note">Claude Code gets a hook and Pi an extension. OpenCode gets permission rules that do not stop a shell command from opening a secret file. Codex gets command rules that do not protect secrets. Cursor, Copilot and CommandCode have no guard.</p>
+            <p class="note">It is best effort, not a sandbox: a command built through an interpreter such as <code>python -c</code> is not seen.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="why" aria-labelledby="why-title">
       <div class="wrap">
-        <p class="number">04 · Why lean</p>
+        <p class="number">05 · Why lean</p>
         <h2 id="why-title">Less standing context, more discipline.</h2>
         <ul class="reasons">
           <li>
@@ -284,7 +316,7 @@ Why: refresh tokens carry the session.</code></pre>
 
     <section id="install" aria-labelledby="install-title">
       <div class="wrap">
-        <p class="number">05 · Install</p>
+        <p class="number">06 · Install</p>
         <h2 id="install-title">One command.</h2>
         <p class="intro">Requires Node.js 24 or later.</p>
         <div class="installs">

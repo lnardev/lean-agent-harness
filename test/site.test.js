@@ -154,6 +154,19 @@ test("the site explains the project memory with the commands the script really h
   }
 });
 
+test("the site has a guard section with its install command and coverage", () => {
+  const section = page().match(/<section id="guard"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.ok(section, "has a guard section");
+  assert.ok(page().includes('<a href="#guard">'), "the header links to it");
+  const command = "npx lean-agent-harness --global --guard";
+  assert.ok(read("README.md").includes(command), "README");
+  assert.ok(section.includes(`<pre data-copy><code>${command}</code></pre>`), "site");
+  const text = section.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  for (const fact of [/opt-in/i, /secret files/i, /asks? (you )?first|asks? before/i, /Claude Code/, /Pi/, /OpenCode/, /Codex/, /Cursor, Copilot and CommandCode have no guard/, /not a sandbox/i]) {
+    assert.match(text, fact);
+  }
+});
+
 test("the site claims no more than the harness does", () => {
   const text = visibleText();
   assert.match(text, /opt-in guard/i);
