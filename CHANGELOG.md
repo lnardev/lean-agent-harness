@@ -4,10 +4,13 @@ All notable changes to this project are documented here. Format based on [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `lah doctor`: a read-only diagnosis of what each Claude Code session loads (duplicated rules and skills, standing description bytes, skills that differ from the package, a memory hook that misses `/clear`).
+
 ### Changed
 
-- **Behavior change:** `orchestrate` without arguments runs only the next pending slice; `orchestrate all` runs every pending slice, as the default did before.
-- `plan-flow` and `orchestrate` end by asking for a fresh session (e.g. `/clear`) before the next phase; `review-audit` asks for `commit` in the same session.
+- `plan-flow` ends by suggesting a fresh session (e.g. `/clear`) before `orchestrate`; `review-audit` asks for `commit` in the same session.
 
 ### Fixed
 

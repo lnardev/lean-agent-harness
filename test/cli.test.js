@@ -313,13 +313,12 @@ test("the 400-line change budget is defined once in orchestrate and enforced at 
   assert.match(orchestrate, /never shrink/i, "orchestrate: no diff shrinking");
 });
 
-test("orchestrate runs one slice by default, every pending one with all, and names each stop condition once", () => {
+test("orchestrate runs every pending slice by default and names each stop condition once", () => {
   const text = fs.readFileSync(path.join(PKG_ROOT, "skills", "orchestrate", "SKILL.md"), "utf8");
   const section = (heading) => text.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
 
-  assert.match(text, /default: only the next pending slice/, "default: one slice");
-  assert.match(text, /`all` runs every pending slice, in order/, "all: the chained run");
-  assert.match(section("Stops"), /Without `all`, the run ends after one slice/, "Stops follows the default");
+  assert.match(text, /default: every pending slice, in order/, "default: all pending slices");
+  assert.doesNotMatch(text, /default: only the next pending slice/, "a run does not end after one slice");
   assert.match(text, /named slice runs alone/, "an argument still selects one slice");
   assert.match(text, /already marked `- \[x\]`.*not rerun/, "a finished slice is reported, not rerun");
 
